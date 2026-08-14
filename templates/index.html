@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenWeer AI - Interactieve Weerkaart Nederland</title>
+    
+    <!-- Security Headers -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' https:; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com;">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta name="description" content="Interactieve Nederlandse weerkaart met AI-assistent en real-time radar data">
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- FontAwesome CDN -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        /* Design Tokens (OpenWeer inspired) */
+        :root {
+            /* Color palette */
+            --color-ink-900: #0f172a;
+            --color-ink-700: #334155;
+            --color-ink-500: #64748b;
+            --color-surface: rgba(30, 41, 59, 0.92);
+            --color-surface-elevated: rgba(51, 65, 85, 0.95);
+            --color-border: rgba(255, 255, 255, 0.1);
+            --color-accent: #3b82f6;
+            --color-accent-hover: #2563eb;
+            --color-danger-bg: rgba(239, 68, 68, 0.1);
+            --color-danger-fg: #ef4444;
+            --color-success-bg: rgba(34, 197, 94, 0.1);
+            --color-success-fg: #22c55e;
+            
+            /* Typography */
+            --font-system: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            --letter-spacing-tight: -0.025em;
+            --letter-spacing-wider: 0.18em;
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        html, body {
+            height: 100%;
+            overflow: hidden;
+            font-family: var(--font-system);
+        }
+        
+        #map {
+            width: 100%;
+            height: 100%;
+        }
+        
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.92);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .fade-in {
+            animation: fadeIn 0.3s ease-out;
+        }
+        
+        @keyframes typing {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 1; }
+        }
+        
+        .typing-dot {
+            animation: typing 1.4s infinite;
+        }
+        
+        .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+        .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+        
+        .chip {
+            transition: all 0.2s;
+        }
+        
+        .chip:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+        }
+        
+        .chat-messages {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        
+        .chat-messages::-webkit-scrollbar {
+            width: 6px;
+        }
+        
+        .chat-messages::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 10px;
+        }
+        
+        .chat-messages::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+        }
+        
+        .chat-messages::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+    </style>
+</head>
+<body>
+    <!-- Full-Screen Map -->
+    <div id="map"></div>
+    
+    <!-- Map Search Bar (Top-Left) -->
+    <div class="fixed top-4 left-4 z-[999]">
+        <div class="glass-panel rounded-xl shadow-xl p-3" style="width: 320px;">
+            <div class="flex items-center space-x-2">
+                <i class="fas fa-search text-slate-400"></i>
+                <input 
+                    type="text" 
+                    id="mapSearchInput" 
+                    class="flex-1 bg-transparent text-white placeholder-slate-400 focus:outline-none text-sm"
+                    placeholder="Zoek een stad... (bijv. Drunen, Amsterdam)"
+                />
+            </div>
+        </div>
+    </div>
+    
+    <!-- Floating AI Chat Panel -->
+    <div class="fixed top-4 right-4 w-96 glass-panel rounded-2xl shadow-2xl p-6 fade-in" style="max-height: calc(100vh - 2rem); z-index: 1000;">
+        <!-- Header -->
+        <div class="flex items-center justify-between mb-6">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center">
+                    <i class="fas fa-robot text-white text-lg"></i>
+                </div>
+                <div>
+                    <h2 class="text-white font-bold text-lg">AI Weer Assistent</h2>
+                    <p class="text-slate-400 text-xs">Powered by RAG</p>
+                </div>
+            </div>
+            <button id="minimizeBtn" class="text-slate-400 hover:text-white transition-colors">
+                <i class="fas fa-minus"></i>
+            </button>
+        </div>
+        
+        <!-- Suggestion Chips -->
+        <div id="suggestionChips" class="mb-4 space-y-2">
+            <p class="text-slate-400 text-xs mb-2">Probeer deze vragen:</p>
+            <div class="flex flex-wrap gap-2">
+                <button class="chip px-4 py-2 bg-slate-700/80 hover:bg-blue-600 text-white text-sm rounded-full" data-query="Waar is het het warmste?">
+                    <i class="fas fa-temperature-high mr-1"></i> Warmste plek
+                </button>
+                <button class="chip px-4 py-2 bg-slate-700/80 hover:bg-blue-600 text-white text-sm rounded-full" data-query="Hoe is het weer in het zuiden?">
+                    <i class="fas fa-map-marked-alt mr-1"></i> Zuiden
+                </button>
+                <button class="chip px-4 py-2 bg-slate-700/80 hover:bg-blue-600 text-white text-sm rounded-full" data-query="Wat zegt de landelijke verwachting?">
+                    <i class="fas fa-cloud-sun mr-1"></i> Landelijk
+                </button>
+                <button class="chip px-4 py-2 bg-slate-700/80 hover:bg-blue-600 text-white text-sm rounded-full" data-query="Waar regent het?">
+                    <i class="fas fa-cloud-rain mr-1"></i> Regen
+                </button>
+            </div>
+        </div>
+        
+        <!-- Chat Messages Area -->
+        <div class="chat-messages space-y-3 mb-4" id="chatMessages">
+            <!-- Welcome message -->
+            <div class="flex items-start space-x-2">
+                <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-robot text-white text-xs"></i>
+                </div>
+                <div class="bg-slate-700/60 rounded-2xl rounded-tl-none p-3 max-w-xs">
+                    <p class="text-white text-sm">Hallo! Stel me een vraag over het weer in Nederland. 🌤️</p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Typing Indicator (hidden by default) -->
+        <div id="typingIndicator" class="hidden flex items-start space-x-2 mb-4">
+            <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
+                <i class="fas fa-robot text-white text-xs"></i>
+            </div>
+            <div class="bg-slate-700/60 rounded-2xl rounded-tl-none p-3">
+                <div class="flex space-x-1">
+                    <div class="w-2 h-2 bg-white rounded-full typing-dot"></div>
+                    <div class="w-2 h-2 bg-white rounded-full typing-dot"></div>
+                    <div class="w-2 h-2 bg-white rounded-full typing-dot"></div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Input Area -->
+        <form id="chatForm" class="flex items-center space-x-2">
+            <input 
+                type="text" 
+                id="chatInput" 
+                class="flex-1 bg-slate-700/60 text-white placeholder-slate-400 px-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+                placeholder="Vraag iets over het weer..."
+                required
+            >
+            <button 
+                type="submit" 
+                id="sendBtn"
+                class="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white px-5 py-3 rounded-xl transition-all shadow-lg hover:shadow-xl"
+            >
+                <i class="fas fa-paper-plane"></i>
+            </button>
+        </form>
+        
+        <!-- Footer -->
+        <div class="mt-4 text-center">
+            <p class="text-slate-500 text-xs mb-2">
+                <i class="fas fa-database mr-1"></i> 384-dim embeddings • 
+                <i class="fas fa-vector-square mr-1"></i> pgvector
+            </p>
+            <button 
+                id="refreshDataBtn"
+                class="text-slate-400 hover:text-white text-xs transition-colors"
+                onclick="refreshWeatherData()"
+            >
+                <i class="fas fa-sync-alt mr-1"></i> Ververs weerdata
+            </button>
+        </div>
+    </div>
+    
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        // Initialize Leaflet map
+        const map = L.map('map', {
+            center: [52.36, 4.9], // Netherlands center
+            zoom: 7,
+            zoomControl: true
+        });
+        
+        // Add CartoDB Dark Matter tiles
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+            subdomains: 'abcd',
+            maxZoom: 20
+        }).addTo(map);
+        
+        // Chat functionality
+        const chatForm = document.getElementById('chatForm');
+        const chatInput = document.getElementById('chatInput');
+        const chatMessages = document.getElementById('chatMessages');
+        const typingIndicator = document.getElementById('typingIndicator');
+        const suggestionChips = document.querySelectorAll('.chip');
+        
+        // Handle suggestion chip clicks
+        suggestionChips.forEach(chip => {
+            chip.addEventListener('click', () => {
+                const query = chip.getAttribute('data-query');
+                chatInput.value = query;
+                chatForm.dispatchEvent(new Event('submit'));
+            });
+        });
+        
+        // Handle chat form submission
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const query = chatInput.value.trim();
+            if (!query) return;
+            
+            // Add user message to chat
+            addUserMessage(query);
+            
+            // Get station filter from input dataset (set by search bar)
+            const stationFilter = chatInput.dataset.stationFilter;
+            
+            // Clear input and dataset
+            chatInput.value = '';
+            delete chatInput.dataset.stationFilter;
+            
+            // Show typing indicator
+            showTyping();
+            
+            try {
+                // Build request payload
+                const payload = { query: query, k: 5 };
+                if (stationFilter) {
+                    payload.station_filter = stationFilter;
+                }
+                
+                const response = await fetch('/weather/query', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(payload)
+                });
+                
+                if (!response.ok) {
+                    throw new Error('API request failed');
+                }
+                
+                const data = await response.json();
+                
+                // Hide typing indicator
+                hideTyping();
+                
+                // Add AI response to chat
+                addAIMessage(data.ai_answer || 'Sorry, ik kon geen antwoord genereren.');
+                
+            } catch (error) {
+                hideTyping();
+                addAIMessage('Sorry, er is een fout opgetreden. Probeer het opnieuw.');
+                console.error('Chat error:', error);
+            }
+        });
+        
+        function addUserMessage(text) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'flex items-start space-x-2 justify-end fade-in';
+            messageDiv.innerHTML = `
+                <div class="bg-blue-600 rounded-2xl rounded-tr-none p-3 max-w-xs">
+                    <p class="text-white text-sm">${escapeHtml(text)}</p>
+                </div>
+                <div class="w-8 h-8 bg-slate-600 rounded-full flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-user text-white text-xs"></i>
+                </div>
+            `;
+            chatMessages.appendChild(messageDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+        
+        function addAIMessage(text) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'flex items-start space-x-2 fade-in';
+            messageDiv.innerHTML = `
+                <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-robot text-white text-xs"></i>
+                </div>
+                <div class="bg-slate-700/60 rounded-2xl rounded-tl-none p-3 max-w-xs">
+                    <p class="text-white text-sm">${escapeHtml(text)}</p>
+                </div>
+            `;
+            chatMessages.appendChild(messageDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+        
+        function showTyping() {
+            typingIndicator.classList.remove('hidden');
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+        
+        function hideTyping() {
+            typingIndicator.classList.add('hidden');
+        }
+        
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        // Store stations globally for search
+        let allStations = [];
+        
+        // Auto-sync weather data on page load (ensure fresh data)
+        console.log('🔄 Auto-syncing weather data...');
+        fetch('/weather/sync', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({})
+        })
+            .then(response => response.json())
+            .then(syncResult => {
+                console.log(`✅ Synced ${syncResult.synced_documents} weather stations`);
+            })
+            .catch(error => {
+                console.warn('⚠️ Auto-sync failed (will use cached data):', error);
+            });
+        
+        // 🌍 Auto-detect user location (like OpenWeer)
+        if (navigator.geolocation) {
+            console.log('📍 Requesting user location...');
+            navigator.geolocation.getCurrentPosition(
+                async (position) => {
+                    const lat = position.coords.latitude;
+                    const lon = position.coords.longitude;
+                    
+                    console.log(`✅ Location detected: (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+                    
+                    try {
+                        // Find nearest weather station
+                        const response = await fetch('/weather/user-location', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({ lat, lon })
+                        });
+                        
+                        const data = await response.json();
+                        
+                        if (data.success && data.station) {
+                            const station = data.station;
+                            console.log(`📍 Nearest station: ${station.location} (${station.distance_km} km away)`);
+                            
+                            // Center map on user location
+                            map.setView([lat, lon], 10);
+                            
+                            // Auto-populate welcome message with personalized weather
+                            const welcomeMsg = `👋 Je bevindt je bij ${station.location}! Het is nu ${station.temperature}°C en ${station.weatherdescription.toLowerCase()}. Stel me een vraag over het weer!`;
+                            
+                            // Replace welcome message
+                            const firstMsg = document.querySelector('#chatMessages .flex');
+                            if (firstMsg) {
+                                firstMsg.querySelector('p').textContent = welcomeMsg;
+                            }
+                        }
+                    } catch (error) {
+                        console.error('❌ Failed to get nearest station:', error);
+                    }
+                },
+                (error) => {
+                    console.log('⚠️ Location access denied or unavailable. Using default view.');
+                    console.log('Error:', error.message);
+                }
+            );
+        } else {
+            console.log('⚠️ Geolocation not supported by browser.');
+        }
+        
+        // Load weather stations and add markers
+        fetch('/weather/stations')
+            .then(response => response.json())
+            .then(data => {
+                const stations = data.stations || [];
+                allStations = stations; // Store for search functionality
+                
+                stations.forEach(station => {
+                    // Create custom icon based on temperature
+                    const iconHtml = `
+                        <div style="
+                            background: linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(147, 51, 234, 0.9));
+                            color: white;
+                            width: 40px;
+                            height: 40px;
+                            border-radius: 50%;
+                            display: flex;
+                            align-items: center;
+                            justify-content: center;
+                            font-size: 18px;
+                            border: 2px solid rgba(255, 255, 255, 0.3);
+                            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+                            cursor: pointer;
+                            transition: transform 0.2s;
+                        ">${station.temperature ? Math.round(station.temperature) + '°' : '?'}</div>
+                    `;
+                    
+                    const customIcon = L.divIcon({
+                        html: iconHtml,
+                        className: 'custom-weather-marker',
+                        iconSize: [40, 40],
+                        iconAnchor: [20, 20]
+                    });
+                    
+                    const marker = L.marker([station.lat, station.lon], { icon: customIcon }).addTo(map);
+                    
+                    // Popup content
+                    const popupContent = `
+                        <div style="min-width: 180px; padding: 8px; color: #1e293b;">
+                            <h3 style="margin: 0 0 8px 0; font-size: 14px; font-weight: bold; color: #0f172a;">${station.location}</h3>
+                            <div style="font-size: 13px; margin-bottom: 8px;">
+                                <div style="margin: 4px 0;">🌡️ <strong>${station.temperature ? station.temperature + '°C' : 'N/A'}</strong></div>
+                                <div style="margin: 4px 0;">☁️ ${station.weatherdescription || 'Onbekend'}</div>
+                                ${station.windspeed ? '<div style="margin: 4px 0;">💨 ' + station.windspeed + ' m/s</div>' : ''}
+                            </div>
+                            <button 
+                                onclick="queryStation('${station.location.replace(/'/g, "\\'")}')"
+                                style="
+                                    background: linear-gradient(135deg, #3b82f6, #9333ea);
+                                    color: white;
+                                    border: none;
+                                    padding: 8px 12px;
+                                    border-radius: 8px;
+                                    cursor: pointer;
+                                    font-size: 12px;
+                                    width: 100%;
+                                    font-weight: 600;
+                                    transition: all 0.2s;
+                                "
+                                onmouseover="this.style.transform='scale(1.05)'"
+                                onmouseout="this.style.transform='scale(1)'"
+                            >
+                                <i class="fas fa-robot"></i> Vraag AI over dit station
+                            </button>
+                        </div>
+                    `;
+                    
+                    marker.bindPopup(popupContent);
+                    
+                    // Hover effect
+                    marker.on('mouseover', function() {
+                        this.openPopup();
+                    });
+                });
+                
+                console.log(`Loaded ${stations.length} weather stations`);
+            })
+            .catch(error => {
+                console.error('Error loading weather stations:', error);
+            });
+        
+        // Query station from map marker click
+        window.queryStation = function(locationName) {
+            // Close any open popups
+            map.closePopup();
+            
+            // Set input value
+            chatInput.value = `Wat is het actuele weer in ${locationName}?`;
+            
+            // Trigger submit
+            chatForm.dispatchEvent(new Event('submit'));
+            
+            // Scroll chat into view if minimized
+            if (isMinimized) {
+                minimizeBtn.click();
+            }
+        };
+        
+        // Smart map search with geocoding + nearest station
+        const mapSearchInput = document.getElementById('mapSearchInput');
+        
+        mapSearchInput.addEventListener('keypress', async function(event) {
+            if (event.key === 'Enter') {
+                const cityQuery = mapSearchInput.value.trim();
+                
+                if (!cityQuery) return;
+                
+                // Show loading state
+                const originalPlaceholder = mapSearchInput.placeholder;
+                mapSearchInput.placeholder = 'Zoeken...';
+                mapSearchInput.disabled = true;
+                
+                try {
+                    // Step 1: Geocode the city name to coordinates
+                    const geocodeResponse = await fetch('/weather/geocode', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({ city: cityQuery })
+                    });
+                    
+                    if (!geocodeResponse.ok) {
+                        throw new Error('Stad niet gevonden');
+                    }
+                    
+                    const geocodeData = await geocodeResponse.json();
+                    const { lat, lon, display_name } = geocodeData;
+                    
+                    console.log(`Geocoded "${cityQuery}" to (${lat}, ${lon})`);
+                    
+                    // Step 2: Find nearest weather station
+                    const nearestResponse = await fetch('/weather/nearest', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({ lat, lon })
+                    });
+                    
+                    if (!nearestResponse.ok) {
+                        throw new Error('Geen weerstation gevonden');
+                    }
+                    
+                    const nearestData = await nearestResponse.json();
+                    const station = nearestData.station;
+                    
+                    console.log(`Nearest station: ${station.location} (${station.distance_km} km)`);
+                    
+                    // Step 3: Zoom map to the geocoded city location
+                    map.setView([lat, lon], 11);
+                    
+                    // Step 4: Trigger AI query with nearest station
+                    const distanceText = station.distance_km < 1 
+                        ? 'direct in de buurt' 
+                        : `${station.distance_km} km verderop`;
+                    
+                    // Store station name for filtering in the query handler
+                    chatInput.value = `Wat is het actuele weer in ${cityQuery}? (Dichtstbijzijnd weerstation: ${station.location}, ${distanceText})`;
+                    chatInput.dataset.stationFilter = station.location;  // Store for query
+                    chatForm.dispatchEvent(new Event('submit'));
+                    
+                    // Clear search input
+                    mapSearchInput.value = '';
+                    mapSearchInput.placeholder = originalPlaceholder;
+                    mapSearchInput.disabled = false;
+                    mapSearchInput.blur();
+                    
+                    // Scroll chat into view if minimized
+                    if (isMinimized) {
+                        minimizeBtn.click();
+                    }
+                    
+                } catch (error) {
+                    console.error('Search error:', error);
+                    
+                    // Show error styling
+                    mapSearchInput.style.borderColor = '#ef4444';
+                    mapSearchInput.placeholder = error.message || 'Niet gevonden. Probeer bijv. Drunen';
+                    mapSearchInput.value = '';
+                    mapSearchInput.disabled = false;
+                    
+                    setTimeout(() => {
+                        mapSearchInput.style.borderColor = '';
+                        mapSearchInput.placeholder = originalPlaceholder;
+                    }, 3000);
+                }
+            }
+        });
+        
+        // Manual weather data refresh function
+        window.refreshWeatherData = async function() {
+            const btn = document.getElementById('refreshDataBtn');
+            const icon = btn.querySelector('i');
+            
+            // Disable button and show loading state
+            btn.disabled = true;
+            icon.classList.add('fa-spin');
+            
+            try {
+                const response = await fetch('/weather/sync', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({})
+                });
+                
+                const result = await response.json();
+                console.log(`✅ Refreshed ${result.synced_documents} weather stations`);
+                
+                // Show success feedback
+                btn.innerHTML = '<i class="fas fa-check mr-1"></i> Gelukt!';
+                btn.classList.add('text-green-400');
+                
+                // Reload page after 1 second to show fresh data
+                setTimeout(() => {
+                    location.reload();
+                }, 1000);
+                
+            } catch (error) {
+                console.error('Refresh failed:', error);
+                btn.innerHTML = '<i class="fas fa-times mr-1"></i> Mislukt';
+                btn.classList.add('text-red-400');
+                
+                setTimeout(() => {
+                    btn.innerHTML = '<i class="fas fa-sync-alt mr-1"></i> Ververs weerdata';
+                    btn.classList.remove('text-red-400');
+                    btn.disabled = false;
+                    icon.classList.remove('fa-spin');
+                }, 2000);
+            }
+        };
+        
+        // Minimize panel functionality
+        const minimizeBtn = document.getElementById('minimizeBtn');
+        let isMinimized = false;
+        
+        minimizeBtn.addEventListener('click', () => {
+            const panel = minimizeBtn.closest('.glass-panel');
+            isMinimized = !isMinimized;
+            
+            if (isMinimized) {
+                panel.style.height = '80px';
+                panel.querySelector('.chat-messages').style.display = 'none';
+                panel.querySelector('#typingIndicator').style.display = 'none';
+                panel.querySelector('#chatForm').style.display = 'none';
+                panel.querySelector('#suggestionChips').style.display = 'none';
+                panel.querySelector('.mt-4').style.display = 'none';
+                minimizeBtn.innerHTML = '<i class="fas fa-plus"></i>';
+            } else {
+                panel.style.height = 'auto';
+                panel.querySelector('.chat-messages').style.display = 'block';
+                panel.querySelector('#chatForm').style.display = 'flex';
+                panel.querySelector('#suggestionChips').style.display = 'block';
+                panel.querySelector('.mt-4').style.display = 'block';
+                minimizeBtn.innerHTML = '<i class="fas fa-minus"></i>';
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# Databricks App configuration for Weather RAG Pipeline
+
+command:
+  - "flask"
+  - "run"
+  - "--host=0.0.0.0"
+  - "--port=8000"
+
+env:
+  - name: FLASK_APP
+    value: app.py
+  - name: FLASK_ENV
+    value: production
+  # Lakebase connection secrets (resolved from Databricks secret scope at runtime)
+  - name: LAKEBASE_SECRET_SCOPE
+    value: database
+  - name: LAKEBASE_SECRET_KEY
+    value: lakebase-url
+  # OpenWeatherMap API key (resolved from Databricks secret scope at runtime)
+  - name: OWM_SECRET_SCOPE
+    value: openweathermap
+  - name: OWM_SECRET_KEY
+    value: openweathermap-api-key
