@@ -27,3 +27,7 @@ htmlcov/
 # keer toestaat, staat er daarna letterlijk in — cookie en al. Gevonden vlak
 # voordat dit publiek ging.
 .claude/settings.json
+
+# De opdrachttekst van de cursus. Bewust buiten de repo: het is materiaal van
+# iemand anders, en dit project is publiek. Blijft gewoon in de werkmap staan.
+.homework/
