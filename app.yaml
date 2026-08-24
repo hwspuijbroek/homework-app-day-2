@@ -1,23 +1,28 @@
 # Databricks App configuration for Weather RAG Pipeline
 
+# gunicorn rather than `flask run`: the Werkzeug dev server is single-threaded and
+# not meant for production. One worker only — a second would load its own copy of
+# torch + the 90 MB MiniLM model. Threads give concurrency instead. The generous
+# timeout covers a cold Lakebase waking from auto-suspend.
 command:
-  - "flask"
-  - "run"
-  - "--host=0.0.0.0"
-  - "--port=8000"
+  - "gunicorn"
+  - "--bind=0.0.0.0:8000"
+  - "--workers=1"
+  - "--threads=8"
+  - "--timeout=180"
+  - "app:app"
 
 env:
-  - name: FLASK_APP
-    value: app.py
-  - name: FLASK_ENV
-    value: production
-  # Lakebase connection secrets (resolved from Databricks secret scope at runtime)
+  # Lakebase connection secret (resolved from a Databricks secret scope at runtime)
   - name: LAKEBASE_SECRET_SCOPE
     value: database
   - name: LAKEBASE_SECRET_KEY
     value: lakebase-url
-  # OpenWeatherMap API key (resolved from Databricks secret scope at runtime)
-  - name: OWM_SECRET_SCOPE
-    value: openweathermap
-  - name: OWM_SECRET_KEY
-    value: openweathermap-api-key
+  # Foundation Model endpoint used to classify questions and phrase answers.
+  # If it is unreachable the app falls back to keyword routing + templates.
+  - name: LLM_ENDPOINT
+    value: databricks-meta-llama-3-3-70b-instruct
+  # Keep the HuggingFace cache on a writable path so the model isn't re-downloaded
+  # into an unpredictable location on every cold start.
+  - name: HF_HOME
+    value: /tmp/.cache/huggingface

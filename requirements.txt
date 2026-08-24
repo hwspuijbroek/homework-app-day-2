@@ -1,7 +1,22 @@
-flask>=3.0.0
-requests>=2.31.0
-psycopg2-binary>=2.9.9
-databricks-sdk>=0.20.0
-sqlalchemy>=2.0.0
-sentence-transformers>=2.2.0
-torch>=2.0.0
+# Pinned exactly, not `>=`.
+#
+# Every Databricks Apps deploy re-resolves these, and two of them decide what
+# the stored vectors mean. `poi_embeddings.model_name` records a model *name*,
+# not a version, so a silent sentence-transformers or weights bump makes the
+# 384-dimension vectors in the table and the vectors a question is encoded into
+# come from different spaces. The result is plausible numbers and a meaningless
+# ranking — the hardest kind of error to notice, and exactly what the
+# `AND e.model_name = %s` join in app.py exists to prevent one version of.
+#
+# Versions are the ones this app was measured against: 41/41 golden questions,
+# 90% top-4 retrieval, 482 unit tests. Raise them deliberately and re-measure,
+# never as a side effect of deploying on a Tuesday.
+flask==3.1.3
+gunicorn==26.1.0
+requests==2.34.2
+psycopg2-binary==2.9.12
+databricks-sdk==0.128.0
+sentence-transformers==5.7.0
+# Without the local +cpu tag: that suffix is how this container happens to have
+# it, and pip cannot resolve it from PyPI during the app build.
+torch==2.13.0

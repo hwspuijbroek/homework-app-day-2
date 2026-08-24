@@ -2,694 +2,1792 @@
 <html lang="nl">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OpenWeer AI - Interactieve Weerkaart Nederland</title>
-    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Weer Nederland — AI Weer Assistent</title>
+
     <!-- Security Headers -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' https:; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com;">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' https:; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com; img-src 'self' data: https:;">
     <meta name="referrer" content="strict-origin-when-cross-origin">
-    <meta name="description" content="Interactieve Nederlandse weerkaart met AI-assistent en real-time radar data">
-    
-    <!-- Tailwind CSS CDN -->
+    <meta name="description" content="Weerkaart van Nederland met AI-assistent op basis van Buienradar-meetstations">
+
     <script src="https://cdn.tailwindcss.com"></script>
-    
-    <!-- FontAwesome CDN -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    
-    <!-- Leaflet CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    
+
     <style>
-        /* Design Tokens (OpenWeer inspired) */
         :root {
-            /* Color palette */
-            --color-ink-900: #0f172a;
-            --color-ink-700: #334155;
-            --color-ink-500: #64748b;
-            --color-surface: rgba(30, 41, 59, 0.92);
-            --color-surface-elevated: rgba(51, 65, 85, 0.95);
-            --color-border: rgba(255, 255, 255, 0.1);
             --color-accent: #3b82f6;
-            --color-accent-hover: #2563eb;
-            --color-danger-bg: rgba(239, 68, 68, 0.1);
-            --color-danger-fg: #ef4444;
-            --color-success-bg: rgba(34, 197, 94, 0.1);
-            --color-success-fg: #22c55e;
-            
-            /* Typography */
+            --color-ink-400: #94a3b8;
             --font-system: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            --letter-spacing-tight: -0.025em;
-            --letter-spacing-wider: 0.18em;
         }
-        
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
         html, body {
             height: 100%;
             overflow: hidden;
             font-family: var(--font-system);
+            background: #0f172a;
         }
-        
-        #map {
-            width: 100%;
-            height: 100%;
-        }
-        
+
+        #map { width: 100%; height: 100%; }
+
         .glass-panel {
-            background: rgba(30, 41, 59, 0.92);
+            background: rgba(30, 41, 59, 0.94);
             backdrop-filter: blur(20px);
             -webkit-backdrop-filter: blur(20px);
             border: 1px solid rgba(255, 255, 255, 0.1);
         }
-        
+
+        /* One focus rule for the whole app, so every control is keyboard-visible. */
+        :focus-visible {
+            outline: 2px solid var(--color-accent);
+            outline-offset: 2px;
+        }
+
         @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
+            from { opacity: 0; transform: translateY(6px); }
             to { opacity: 1; transform: translateY(0); }
         }
-        
-        .fade-in {
-            animation: fadeIn 0.3s ease-out;
-        }
-        
-        @keyframes typing {
-            0%, 100% { opacity: 0.3; }
-            50% { opacity: 1; }
-        }
-        
-        .typing-dot {
-            animation: typing 1.4s infinite;
-        }
-        
+        .fade-in { animation: fadeIn 0.25s ease-out; }
+
+        @keyframes typing { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
+        .typing-dot { animation: typing 1.4s infinite; }
         .typing-dot:nth-child(2) { animation-delay: 0.2s; }
         .typing-dot:nth-child(3) { animation-delay: 0.4s; }
-        
-        .chip {
-            transition: all 0.2s;
+
+        /* Hide the native disclosure triangle; the chevron icon is the affordance. */
+        #stationDetails summary::-webkit-details-marker { display: none; }
+        #stationDetails[open] summary .fa-chevron-right { transform: rotate(90deg); }
+
+        .venue:hover, .venue:focus-visible { background: rgba(147, 51, 234, 0.18); }
+
+        .chip { transition: background-color 0.15s, transform 0.15s; }
+        .chip:hover { transform: translateY(-1px); }
+
+        /* The five-day strip, in plain CSS rather than Tailwind utilities.
+           These classes live inside a JavaScript template literal, so they only
+           exist in the DOM after a fetch resolves — and the Tailwind CDN
+           generates classes by scanning. In one browser the day columns came out
+           as five neat columns; in another the same build stacked them one per
+           row, each day a full-width block with an empty right half. Layout that
+           only works if a CDN noticed a string in time is not layout. */
+        /* Names the block, so a row of times and a row of days are visibly two
+           different things rather than one long list. */
+        .strip-label {
+            font-size: 12px;
+            color: #cbd5e1;
+            font-weight: 500;
+            margin-bottom: 0.25rem;
         }
-        
-        .chip:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+        .strip-hint { color: #94a3b8; font-weight: 400; }
+
+        .day-strip {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 0.25rem;
         }
-        
-        .chat-messages {
-            max-height: 400px;
-            overflow-y: auto;
+        .day-strip > * { text-align: center; min-width: 0; }
+        .day-label { font-size: 12px; color: #94a3b8; }
+        .day-label.partial { color: rgba(252, 211, 77, 0.8); }
+        .day-icon { font-size: 1.25rem; margin: 0.25rem 0; }
+        .day-high { font-size: 13px; color: #fff; font-weight: 600; }
+        .day-low { font-size: 12px; color: #94a3b8; }
+        .day-rain { font-size: 12px; color: #93c5fd; margin-top: 0.125rem; }
+
+        /* The hourly row scrolls sideways; without a visible track the only clue
+           was a half-cut glyph at the panel edge. */
+        /* The marker for the row under the pointer. A ring rather than a colour
+           change, so it reads as "this one" against any tile underneath. */
+        .poi-marker--active .poi-dot {
+            box-shadow: 0 0 0 3px rgba(255,255,255,0.95), 0 2px 10px rgba(0,0,0,0.6);
+            transform: scale(1.15);
         }
-        
-        .chat-messages::-webkit-scrollbar {
-            width: 6px;
+        .poi-dot { transition: transform 0.12s ease-out; }
+
+        /* Focus, before the mask below eats it.
+           `-webkit-mask-image` clips everything the element paints, and the
+           global `:focus-visible` rule uses `outline-offset: 2px`, which draws
+           entirely outside the masked box — so making this strip focusable
+           without this rule would have produced a keyboard trap you cannot see:
+           a WCAG 2.4.7 failure introduced by a 2.1.1 fix. An inset ring survives
+           the mask. */
+        .hour-strip:focus-visible {
+            outline: none;
+            box-shadow: inset 0 0 0 2px var(--color-accent);
+            border-radius: 0.5rem;
         }
-        
-        .chat-messages::-webkit-scrollbar-track {
-            background: rgba(255, 255, 255, 0.05);
-            border-radius: 10px;
+
+        /* Text for screen readers only. Deliberately hand-written rather than
+           Tailwind's `sr-only`: this markup is injected from a template literal,
+           and the note above .day-strip records what depending on the CDN's
+           class scanning for injected markup already cost once. */
+        .visually-hidden {
+            color: #cbd5e1;   /* legible if it is ever used unclipped */
+            position: absolute;
+            width: 1px; height: 1px;
+            margin: -1px; padding: 0;
+            overflow: hidden;
+            clip: rect(0 0 0 0);
+            white-space: nowrap;
+            border: 0;
         }
-        
-        .chat-messages::-webkit-scrollbar-thumb {
-            background: rgba(255, 255, 255, 0.2);
-            border-radius: 10px;
+
+        /* A half-cut "22:0" at the edge reads as broken rather than as "scrolls";
+           fade the last few pixels so the cut is clearly deliberate. */
+        .hour-strip {
+            -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+            mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
         }
-        
-        .chat-messages::-webkit-scrollbar-thumb:hover {
-            background: rgba(255, 255, 255, 0.3);
+        .hour-strip.at-end {
+            -webkit-mask-image: none;
+            mask-image: none;
+        }
+        .hour-strip::-webkit-scrollbar { height: 4px; }
+        .hour-strip::-webkit-scrollbar-track { background: rgba(255,255,255,0.06); border-radius: 10px; }
+        .hour-strip::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.28); border-radius: 10px; }
+
+        .scroll-area::-webkit-scrollbar { width: 6px; }
+        .scroll-area::-webkit-scrollbar-track { background: rgba(255,255,255,0.04); border-radius: 10px; }
+        .scroll-area::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 10px; }
+
+        /* Autocomplete option highlighted via keyboard */
+        .suggestion[aria-selected="true"],
+        .suggestion:hover { background: rgba(59, 130, 246, 0.25); }
+
+        /* Distance label on the line between chosen place and its measuring station */
+        .distance-label {
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid rgba(255,255,255,0.15);
+            color: #e2e8f0;
+            font-size: 11px;
+            padding: 1px 6px;
+            border-radius: 999px;
+            box-shadow: none;
+        }
+        .distance-label::before { display: none; }
+
+        #panel { max-height: calc(100vh - 2rem); }
+
+        /* w-96 is right on a laptop and needlessly narrow on a large display,
+           where it forced 9px type to fit the hourly row. Give the panel room
+           when there is room to give. */
+        @media (min-width: 1600px) {
+            #panel { width: 28rem; }
+        }
+        @media (min-width: 2000px) {
+            #panel { width: 32rem; }
+        }
+
+        /* The panel stacks six blocks in one column and cut the activity card off
+           mid-row with no hint that anything followed. A fade at the bottom edge
+           says "there is more" without costing vertical space. */
+        #panelScrollHint {
+            position: absolute; left: 0; right: 0; bottom: 0; height: 28px;
+            background: linear-gradient(to top, rgba(30,41,59,0.98), rgba(30,41,59,0));
+            pointer-events: none; opacity: 0; transition: opacity 0.2s;
+        }
+        #panelScrollHint.visible { opacity: 1; }
+
+        .leaflet-popup-content-wrapper { background: #1e293b; color: #e2e8f0; }
+        .leaflet-popup-tip { background: #1e293b; }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+
+        /* Below this width the side panel and the search box overlap, so stack
+           them instead.
+           767, not 720: the search box ends at x=356 (16px + 340px) and the panel
+           starts at width-400 (384px + 16px), so they collide below 756 — the old
+           720 left a 721-755 band where the panel sat on top of the geolocate
+           button and swallowed its clicks. Not 768 either: that is exactly iPad
+           portrait, and the desktop layout fits there (768-400 = 368 > 356).
+           MOBILE_QUERY in the script below must match this number. */
+        @media (max-width: 767px) {
+            #searchWrap { left: 0.5rem; right: 0.5rem; width: auto; }
+            #searchWrap > div { width: 100%; }
+            #panel {
+                top: auto;
+                right: 0.5rem;
+                left: 0.5rem;
+                bottom: 0;
+                width: auto;
+                max-height: 58vh;
+                border-bottom-left-radius: 0;
+                border-bottom-right-radius: 0;
+            }
+            #mapControls { bottom: auto; top: 5rem; }
         }
     </style>
 </head>
 <body>
-    <!-- Full-Screen Map -->
     <div id="map"></div>
-    
-    <!-- Map Search Bar (Top-Left) -->
-    <div class="fixed top-4 left-4 z-[999]">
-        <div class="glass-panel rounded-xl shadow-xl p-3" style="width: 320px;">
-            <div class="flex items-center space-x-2">
-                <i class="fas fa-search text-slate-400"></i>
-                <input 
-                    type="text" 
-                    id="mapSearchInput" 
-                    class="flex-1 bg-transparent text-white placeholder-slate-400 focus:outline-none text-sm"
-                    placeholder="Zoek een stad... (bijv. Drunen, Amsterdam)"
-                />
-            </div>
+
+    <!-- Location picker (combobox) -->
+    <!-- z-1100, above #mapControls: on mobile the layer toggle moves to top:5rem
+         and painted over the first suggestion, which is the row people click most. -->
+    <div id="searchWrap" class="fixed top-4 left-4 z-[1100]" style="width: 340px;">
+        <div class="glass-panel rounded-xl shadow-xl p-2 flex items-center gap-2">
+            <i class="fas fa-magnifying-glass text-slate-400 ml-2" aria-hidden="true"></i>
+            <input
+                type="text"
+                id="locationInput"
+                class="flex-1 bg-transparent text-white placeholder-slate-300 focus:outline-none text-sm py-1"
+                placeholder="Zoek een plaats…"
+                role="combobox"
+                aria-expanded="false"
+                aria-controls="suggestions"
+                aria-autocomplete="list"
+                aria-label="Zoek een plaats in Nederland"
+                autocomplete="off"
+            >
+            <button
+                id="geolocateBtn"
+                class="w-9 h-9 flex items-center justify-center rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-colors"
+                title="Gebruik mijn locatie"
+                aria-label="Gebruik mijn locatie"
+            >
+                <i class="fas fa-location-crosshairs" aria-hidden="true"></i>
+            </button>
         </div>
+        <ul id="suggestions" role="listbox" aria-label="Plaatsen" class="hidden glass-panel rounded-xl shadow-xl mt-2 overflow-hidden"></ul>
+        <p id="searchStatus" class="hidden mt-2 px-3 py-2 text-xs rounded-lg glass-panel text-red-300" role="alert"></p>
     </div>
-    
-    <!-- Floating AI Chat Panel -->
-    <div class="fixed top-4 right-4 w-96 glass-panel rounded-2xl shadow-2xl p-6 fade-in" style="max-height: calc(100vh - 2rem); z-index: 1000;">
-        <!-- Header -->
-        <div class="flex items-center justify-between mb-6">
-            <div class="flex items-center space-x-3">
-                <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center">
-                    <i class="fas fa-robot text-white text-lg"></i>
-                </div>
-                <div>
-                    <h2 class="text-white font-bold text-lg">AI Weer Assistent</h2>
-                    <p class="text-slate-400 text-xs">Powered by RAG</p>
-                </div>
+
+    <!-- Map controls: station layer toggle + legend -->
+    <div id="mapControls" class="fixed bottom-4 left-4 z-[1000]">
+        <button
+            id="toggleStationsBtn"
+            class="glass-panel rounded-xl shadow-xl px-4 py-2 text-sm text-white hover:bg-slate-700/60 transition-colors"
+            aria-pressed="false"
+        >
+            <i class="fas fa-layer-group mr-2" aria-hidden="true"></i><span id="toggleStationsLabel">Toon alle meetstations</span>
+        </button>
+        <div id="legend" class="hidden glass-panel rounded-xl shadow-xl mt-2 p-3" aria-hidden="true">
+            <p class="text-slate-300 text-xs mb-2">Temperatuur</p>
+            <div class="flex h-2 rounded-full overflow-hidden w-48" id="legendBar"></div>
+            <div class="flex justify-between text-[12px] text-slate-400 mt-1">
+                <span>0°</span><span>10°</span><span>20°</span><span>30°+</span>
             </div>
-            <button id="minimizeBtn" class="text-slate-400 hover:text-white transition-colors">
-                <i class="fas fa-minus"></i>
-            </button>
-        </div>
-        
-        <!-- Suggestion Chips -->
-        <div id="suggestionChips" class="mb-4 space-y-2">
-            <p class="text-slate-400 text-xs mb-2">Probeer deze vragen:</p>
-            <div class="flex flex-wrap gap-2">
-                <button class="chip px-4 py-2 bg-slate-700/80 hover:bg-blue-600 text-white text-sm rounded-full" data-query="Waar is het het warmste?">
-                    <i class="fas fa-temperature-high mr-1"></i> Warmste plek
-                </button>
-                <button class="chip px-4 py-2 bg-slate-700/80 hover:bg-blue-600 text-white text-sm rounded-full" data-query="Hoe is het weer in het zuiden?">
-                    <i class="fas fa-map-marked-alt mr-1"></i> Zuiden
-                </button>
-                <button class="chip px-4 py-2 bg-slate-700/80 hover:bg-blue-600 text-white text-sm rounded-full" data-query="Wat zegt de landelijke verwachting?">
-                    <i class="fas fa-cloud-sun mr-1"></i> Landelijk
-                </button>
-                <button class="chip px-4 py-2 bg-slate-700/80 hover:bg-blue-600 text-white text-sm rounded-full" data-query="Waar regent het?">
-                    <i class="fas fa-cloud-rain mr-1"></i> Regen
-                </button>
-            </div>
-        </div>
-        
-        <!-- Chat Messages Area -->
-        <div class="chat-messages space-y-3 mb-4" id="chatMessages">
-            <!-- Welcome message -->
-            <div class="flex items-start space-x-2">
-                <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
-                    <i class="fas fa-robot text-white text-xs"></i>
-                </div>
-                <div class="bg-slate-700/60 rounded-2xl rounded-tl-none p-3 max-w-xs">
-                    <p class="text-white text-sm">Hallo! Stel me een vraag over het weer in Nederland. 🌤️</p>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Typing Indicator (hidden by default) -->
-        <div id="typingIndicator" class="hidden flex items-start space-x-2 mb-4">
-            <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
-                <i class="fas fa-robot text-white text-xs"></i>
-            </div>
-            <div class="bg-slate-700/60 rounded-2xl rounded-tl-none p-3">
-                <div class="flex space-x-1">
-                    <div class="w-2 h-2 bg-white rounded-full typing-dot"></div>
-                    <div class="w-2 h-2 bg-white rounded-full typing-dot"></div>
-                    <div class="w-2 h-2 bg-white rounded-full typing-dot"></div>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Input Area -->
-        <form id="chatForm" class="flex items-center space-x-2">
-            <input 
-                type="text" 
-                id="chatInput" 
-                class="flex-1 bg-slate-700/60 text-white placeholder-slate-400 px-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                placeholder="Vraag iets over het weer..."
-                required
-            >
-            <button 
-                type="submit" 
-                id="sendBtn"
-                class="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white px-5 py-3 rounded-xl transition-all shadow-lg hover:shadow-xl"
-            >
-                <i class="fas fa-paper-plane"></i>
-            </button>
-        </form>
-        
-        <!-- Footer -->
-        <div class="mt-4 text-center">
-            <p class="text-slate-500 text-xs mb-2">
-                <i class="fas fa-database mr-1"></i> 384-dim embeddings • 
-                <i class="fas fa-vector-square mr-1"></i> pgvector
+            <p class="text-[12px] text-slate-400 mt-2">
+                <span class="inline-block w-2 h-2 rounded-full border border-slate-400 align-middle"></span>
+                open ring = station meet geen luchttemperatuur
             </p>
-            <button 
-                id="refreshDataBtn"
-                class="text-slate-400 hover:text-white text-xs transition-colors"
-                onclick="refreshWeatherData()"
-            >
-                <i class="fas fa-sync-alt mr-1"></i> Ververs weerdata
-            </button>
+            <p class="text-[12px] text-slate-400 mt-1">
+                <span class="inline-block w-2 h-2 rounded-full align-middle" style="background:rgba(147,51,234,0.92)"></span>
+                paars = uitje in de buurt
+            </p>
         </div>
     </div>
-    
-    <!-- Leaflet JS -->
+
+    <!-- Main panel -->
+    <!-- Height lives in the stylesheet, not inline: an inline max-height beats the
+         mobile media query, which left the panel covering the whole screen. -->
+    <div
+        id="panel"
+        class="fixed top-4 right-4 w-96 glass-panel rounded-2xl shadow-2xl flex flex-col z-[1000]"
+    >
+        <header class="flex items-center justify-between px-5 pt-4 pb-3 border-b border-white/10">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-9 h-9 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-robot text-white text-sm" aria-hidden="true"></i>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-white font-bold leading-tight">AI Weer Assistent</h1>
+                    <p id="freshness" class="text-slate-400 text-xs truncate">Buienradar · pgvector RAG</p>
+                </div>
+            </div>
+            <button id="minimizeBtn" class="text-slate-400 hover:text-white transition-colors" aria-label="Paneel inklappen" aria-expanded="true">
+                <i class="fas fa-minus" aria-hidden="true"></i>
+            </button>
+        </header>
+
+        <div id="panelScroll" class="relative flex-1 min-h-0 flex flex-col">
+        <div id="panelBody" class="scroll-area flex-1 overflow-y-auto px-5 py-4 space-y-4">
+            <section id="locationView" class="space-y-4">
+                <div id="stationCard"></div>
+                <div id="forecastStrip"></div>
+                <!-- Below the forecast on purpose: this loads asynchronously, and
+                     anything above the station card would push the temperature out
+                     of view after setLocation() has already reset the scroll. -->
+                <div id="activityCard"></div>
+                <div id="chatMessages" class="space-y-3 pt-1" aria-live="polite"></div>
+                <div id="typingIndicator" class="hidden flex items-start gap-2">
+                    <div class="w-7 h-7 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
+                        <i class="fas fa-robot text-white text-[12px]" aria-hidden="true"></i>
+                    </div>
+                    <div class="bg-slate-700/60 rounded-2xl rounded-tl-none px-3 py-2.5">
+                        <div class="flex gap-1">
+                            <span class="w-1.5 h-1.5 bg-white rounded-full typing-dot"></span>
+                            <span class="w-1.5 h-1.5 bg-white rounded-full typing-dot"></span>
+                            <span class="w-1.5 h-1.5 bg-white rounded-full typing-dot"></span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+        <div id="panelScrollHint" aria-hidden="true"></div>
+        </div>
+
+        <footer id="panelFooter" class="px-5 pb-4 pt-3 border-t border-white/10">
+            <div id="chips" class="flex flex-wrap gap-2 mb-3"></div>
+            <form id="chatForm" class="flex items-center gap-2">
+                <input
+                    type="text"
+                    id="chatInput"
+                    class="flex-1 bg-slate-700/60 text-white placeholder-slate-400 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+                    placeholder="Vraag iets over het weer…"
+                    aria-label="Stel een vraag over het weer"
+                    required
+                >
+                <button type="submit" class="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white px-4 py-2.5 rounded-xl transition-all" aria-label="Verstuur vraag">
+                    <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                </button>
+            </form>
+            <div class="mt-3 flex items-center justify-between text-[13px] text-slate-400">
+                <span><i class="fas fa-database mr-1" aria-hidden="true"></i>384-dim · pgvector</span>
+                <button id="refreshBtn" class="hover:text-white transition-colors">
+                    <i class="fas fa-rotate mr-1" aria-hidden="true"></i>Ververs
+                </button>
+            </div>
+        </footer>
+    </div>
+
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    
     <script>
-        // Initialize Leaflet map
-        const map = L.map('map', {
-            center: [52.36, 4.9], // Netherlands center
-            zoom: 7,
-            zoomControl: true
-        });
-        
-        // Add CartoDB Dark Matter tiles
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-            subdomains: 'abcd',
-            maxZoom: 20
-        }).addTo(map);
-        
-        // Chat functionality
-        const chatForm = document.getElementById('chatForm');
-        const chatInput = document.getElementById('chatInput');
-        const chatMessages = document.getElementById('chatMessages');
-        const typingIndicator = document.getElementById('typingIndicator');
-        const suggestionChips = document.querySelectorAll('.chip');
-        
-        // Handle suggestion chip clicks
-        suggestionChips.forEach(chip => {
-            chip.addEventListener('click', () => {
-                const query = chip.getAttribute('data-query');
-                chatInput.value = query;
-                chatForm.dispatchEvent(new Event('submit'));
+    (function () {
+        'use strict';
+
+        // ── Constants ──────────────────────────────────────────────────────────
+        const STORAGE_KEY = 'weerapp-location';
+        // Netherlands bounding box, mirrored from NL_VIEWBOX in app.py — used to
+        // reject stored/geolocated coordinates that fall outside our data coverage.
+        const NL_BOUNDS = { minLat: 50.6, maxLat: 53.7, minLon: 3.0, maxLon: 7.4 };
+        const STALE_AFTER_MS = 15 * 60 * 1000;
+        const DEBOUNCE_MS = 280;
+
+        // Without a stored choice the app opens on a default rather than an empty
+        // "pick a place first" screen — you always see actual weather, and the
+        // card says plainly that this is the default so it isn't mistaken for
+        // your own location.
+        const DEFAULT_LOCATION = {
+            name: 'Amsterdam', province: 'Noord-Holland',
+            lat: 52.3676, lon: 4.9041, isDefault: true,
+        };
+
+        // ── State ──────────────────────────────────────────────────────────────
+        const state = {
+            location: null,       // {name, province, lat, lon}
+            station: null,        // nearest station to state.location
+            stations: [],
+            stationsVisible: false,
+            suggestions: [],
+            history: [],   // previous chat turns, for follow-up questions
+            venues: [],    // activity venues shown for the active location
+            // Bumped on every location change. The two loaders below capture it
+            // and refuse to render anything once it has moved on, so a slow
+            // answer about the previous town cannot overwrite the new one.
+            generation: 0,
+            detailsOpen: false,  // "Meer metingen" disclosure, remembered across locations
+            activeSuggestion: -1,
+        };
+
+        // ── Elements ───────────────────────────────────────────────────────────
+        const el = {
+            input: document.getElementById('locationInput'),
+            suggestions: document.getElementById('suggestions'),
+            searchStatus: document.getElementById('searchStatus'),
+            geolocateBtn: document.getElementById('geolocateBtn'),
+            locationView: document.getElementById('locationView'),
+            stationCard: document.getElementById('stationCard'),
+            forecastStrip: document.getElementById('forecastStrip'),
+            activityCard: document.getElementById('activityCard'),
+            chatMessages: document.getElementById('chatMessages'),
+            typing: document.getElementById('typingIndicator'),
+            chips: document.getElementById('chips'),
+            chatForm: document.getElementById('chatForm'),
+            chatInput: document.getElementById('chatInput'),
+            panelBody: document.getElementById('panelBody'),
+            panelFooter: document.getElementById('panelFooter'),
+            freshness: document.getElementById('freshness'),
+            toggleStationsBtn: document.getElementById('toggleStationsBtn'),
+            toggleStationsLabel: document.getElementById('toggleStationsLabel'),
+            legend: document.getElementById('legend'),
+            legendBar: document.getElementById('legendBar'),
+            scrollHint: document.getElementById('panelScrollHint'),
+            refreshBtn: document.getElementById('refreshBtn'),
+            minimizeBtn: document.getElementById('minimizeBtn'),
+        };
+
+        // ── Helpers ────────────────────────────────────────────────────────────
+
+        // The textContent/innerHTML trick escapes < > &, but NOT quotes: the HTML
+        // serializer only escapes " inside attribute values, and this is a text
+        // node. Every attr="${escapeHtml(...)}" was therefore an attribute
+        // breakout, and venue names and URLs come from Wikipedia — i.e. from
+        // anyone. Escape quotes explicitly.
+        function escapeHtml(text) {
+            return (text == null ? '' : String(text))
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        // Anything that ends up in an href. `javascript:` survives HTML escaping
+        // untouched and runs on click, and the page's CSP allows inline script,
+        // so escaping alone is not enough — the scheme has to be checked.
+        function safeUrl(url) {
+            if (typeof url !== 'string') return null;
+            return /^https:\/\//i.test(url.trim()) ? url.trim() : null;
+        }
+
+        // Buienradar timestamps are naive ISO strings already in Europe/Amsterdam
+        // time. Slicing beats parsing: a Date would re-interpret them in the
+        // viewer's timezone and silently shift the clock.
+        function hhmm(iso) {
+            return typeof iso === 'string' && iso.length >= 16 ? iso.slice(11, 16) : null;
+        }
+
+        // For durations we DO need real arithmetic, so compare both sides in the
+        // same "wall clock parsed as UTC" space — timezone-independent.
+        function wallClockMs(isoNaive) {
+            return Date.parse(String(isoNaive).replace(' ', 'T') + 'Z');
+        }
+
+        function nowInAmsterdamMs() {
+            const fmt = new Intl.DateTimeFormat('sv-SE', {
+                timeZone: 'Europe/Amsterdam', hour12: false,
+                year: 'numeric', month: '2-digit', day: '2-digit',
+                hour: '2-digit', minute: '2-digit', second: '2-digit',
             });
-        });
-        
-        // Handle chat form submission
-        chatForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            
-            const query = chatInput.value.trim();
-            if (!query) return;
-            
-            // Add user message to chat
-            addUserMessage(query);
-            
-            // Get station filter from input dataset (set by search bar)
-            const stationFilter = chatInput.dataset.stationFilter;
-            
-            // Clear input and dataset
-            chatInput.value = '';
-            delete chatInput.dataset.stationFilter;
-            
-            // Show typing indicator
-            showTyping();
-            
-            try {
-                // Build request payload
-                const payload = { query: query, k: 5 };
-                if (stationFilter) {
-                    payload.station_filter = stationFilter;
+            return wallClockMs(fmt.format(new Date()));
+        }
+
+        function haversineKm(lat1, lon1, lat2, lon2) {
+            const toRad = (d) => d * Math.PI / 180;
+            const dLat = toRad(lat2 - lat1);
+            const dLon = toRad(lon2 - lon1);
+            const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+            return 2 * 6371 * Math.asin(Math.sqrt(a));
+        }
+
+        function inNetherlands(lat, lon) {
+            return lat >= NL_BOUNDS.minLat && lat <= NL_BOUNDS.maxLat &&
+                   lon >= NL_BOUNDS.minLon && lon <= NL_BOUNDS.maxLon;
+        }
+
+        // Every missing measurement renders as an em dash — never blank, never NaN.
+        function val(value, unit) {
+            if (value === null || value === undefined || value === '') return '—';
+            return unit ? `${value}${unit}` : String(value);
+        }
+
+        function nlNumber(value, digits) {
+            if (value === null || value === undefined) return null;
+            return Number(value).toFixed(digits === undefined ? 1 : digits).replace('.', ',');
+        }
+
+        // Buienradar encodes the condition as a single letter in the icon filename
+        // (…/30x30/c.png). Rendering our own glyph from that beats <img> tags: the
+        // CDN images were being blocked in the deployed app, and a failed image
+        // dumps its alt text into the layout as a wall of prose.
+        // Mapping mirrors CONDITION_CODES in weather_client.py.
+        const CONDITION_EMOJI = {
+            a: '☀️', b: '⛅', j: '⛅', o: '⛅', c: '☁️',
+            // d and n are Buienradar's fog codes — showing sunshine for them was
+            // plainly wrong (see tests/test_weather_domain.py).
+            d: '🌫️', n: '🌫️', f: '🌦️', m: '🌧️', q: '🌧️',
+            // r appears only in the per-location forecast: ~80% cloud cover with
+            // 0.00 mm precipitation across 84 samples, i.e. cloudy and dry.
+            r: '☁️',
+            w: '🌨️', u: '🌨️', v: '🌨️', t: '❄️', g: '⛈️', s: '⛈️',
+        };
+
+        // Buienradar doubles the letter for night icons (aa, bb, …). Only the
+        // clear and partly-clear ones need a different glyph — a sun at 03:00
+        // looks absurd in an hourly strip.
+        const NIGHT_EMOJI = { a: '🌙', b: '☁️', j: '☁️', o: '☁️' };
+
+        function conditionEmoji(iconUrl) {
+            if (!iconUrl) return '🌡️';
+            const file = (String(iconUrl).split('/').pop() || '').split('.')[0].toLowerCase();
+            if (!file) return '🌡️';
+
+            const base = file.charAt(0);
+            const isNight = file.length > 1 && file === base.repeat(file.length);
+
+            if (isNight && NIGHT_EMOJI[base]) return NIGHT_EMOJI[base];
+            return CONDITION_EMOJI[base] || '🌡️';
+        }
+
+        // Diverging blue → amber → red ramp, interpolated between stops.
+        const TEMP_STOPS = [
+            [-5, [37, 99, 235]], [0, [56, 152, 236]], [8, [45, 190, 200]],
+            [15, [74, 190, 120]], [20, [230, 190, 60]], [25, [240, 140, 50]],
+            [32, [220, 60, 60]],
+        ];
+
+        function tempColor(t) {
+            if (t === null || t === undefined) return '#64748b';
+            if (t <= TEMP_STOPS[0][0]) return `rgb(${TEMP_STOPS[0][1].join(',')})`;
+            const last = TEMP_STOPS[TEMP_STOPS.length - 1];
+            if (t >= last[0]) return `rgb(${last[1].join(',')})`;
+            for (let i = 0; i < TEMP_STOPS.length - 1; i++) {
+                const [t0, c0] = TEMP_STOPS[i], [t1, c1] = TEMP_STOPS[i + 1];
+                if (t >= t0 && t <= t1) {
+                    const f = (t - t0) / (t1 - t0);
+                    const c = c0.map((v, j) => Math.round(v + f * (c1[j] - v)));
+                    return `rgb(${c.join(',')})`;
                 }
-                
-                const response = await fetch('/weather/query', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify(payload)
+            }
+            return '#64748b';
+        }
+
+        // ── Map ────────────────────────────────────────────────────────────────
+
+        const map = L.map('map', { center: [52.15, 5.3], zoom: 7, zoomControl: true });
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a> · weerdata &copy; Buienradar',
+            subdomains: 'abcd',
+            maxZoom: 19,
+        }).addTo(map);
+
+        const stationLayer = L.layerGroup();
+        const focusLayer = L.layerGroup().addTo(map);
+        const poiLayer = L.layerGroup().addTo(map);   // venues near the active location
+        let poiMarkers = [];                          // by the same index as state.venues
+
+        function stationMarker(station) {
+            const hasTemp = station.temperature !== null && station.temperature !== undefined;
+            const color = tempColor(station.temperature);
+            // Stations without an air temperature (offshore platforms) get a hollow
+            // ring: "nothing measured here", not "something went wrong".
+            const html = hasTemp
+                ? `<div style="background:${color};color:#0f172a;width:34px;height:34px;border-radius:50%;
+                      display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;
+                      border:2px solid rgba(255,255,255,0.5);box-shadow:0 2px 8px rgba(0,0,0,0.5);">
+                      ${Math.round(station.temperature)}°</div>`
+                : `<div style="width:16px;height:16px;border-radius:50%;border:2px solid rgba(148,163,184,0.9);
+                      background:transparent;box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>`;
+
+            const marker = L.marker([station.lat, station.lon], {
+                icon: L.divIcon({
+                    html,
+                    className: 'station-marker',
+                    iconSize: hasTemp ? [34, 34] : [16, 16],
+                    iconAnchor: hasTemp ? [17, 17] : [8, 8],
+                }),
+                keyboard: false,
+            });
+
+            marker.bindPopup(
+                `<div style="min-width:150px">
+                   <strong>${escapeHtml(station.location)}</strong><br>
+                   ${hasTemp ? escapeHtml(station.temperature) + '°C' : 'geen luchttemperatuur'}<br>
+                   <span style="color:#94a3b8;font-size:12px">${escapeHtml(station.weatherdescription || '')}</span>
+                 </div>`
+            );
+            // Deliberately no mouseover-opens-popup: with 40 dense markers that
+            // makes the map flicker popups as you pan across it.
+            return marker;
+        }
+
+        function renderStationLayer() {
+            stationLayer.clearLayers();
+            state.stations.forEach((s) => stationLayer.addLayer(stationMarker(s)));
+        }
+
+        function renderFocus() {
+            focusLayer.clearLayers();
+            if (!state.location) return;
+
+            const { lat, lon, name } = state.location;
+
+            focusLayer.addLayer(L.marker([lat, lon], {
+                icon: L.divIcon({
+                    html: `<div style="width:18px;height:18px;border-radius:50%;background:#3b82f6;
+                            border:3px solid #fff;box-shadow:0 0 0 4px rgba(59,130,246,0.35);"></div>`,
+                    className: '',
+                    iconSize: [18, 18],
+                    iconAnchor: [9, 9],
+                }),
+                title: name,
+            }));
+
+            if (state.station) {
+                focusLayer.addLayer(stationMarker(state.station));
+                const line = L.polyline(
+                    [[lat, lon], [state.station.lat, state.station.lon]],
+                    { color: '#60a5fa', weight: 2, opacity: 0.75, dashArray: '4 6' }
+                );
+                // The dashed line makes "this reading comes from 8,4 km away"
+                // spatial instead of a footnote.
+                line.bindTooltip(`${nlNumber(state.station.distance_km)} km`, {
+                    permanent: true, direction: 'center', className: 'distance-label',
                 });
-                
-                if (!response.ok) {
-                    throw new Error('API request failed');
+                focusLayer.addLayer(line);
+            }
+        }
+
+        // ── Data loading ───────────────────────────────────────────────────────
+
+        async function loadStations() {
+            const resp = await fetch('/weather/stations');
+            if (!resp.ok) throw new Error('stations');
+            const data = await resp.json();
+            state.stations = data.stations || [];
+            renderStationLayer();
+            updateFreshness();
+        }
+
+        async function loadForecast() {
+            // The generation this call belongs to. Every render below is gated on
+            // it still being current, because two location picks in quick
+            // succession otherwise let the first answer land last: `renderForecast`
+            // reads `state.location.name` at render time, so the panel would print
+            // "Verwachting voor Maastricht" above Groningen's numbers.
+            const generation = state.generation;
+            const current = () => state.generation === generation;
+
+            if (forecastController) forecastController.abort();
+            forecastController = new AbortController();
+            const { signal } = forecastController;
+
+            // Prefer the forecast for the selected coordinates. It degrades to the
+            // national outlook from the documented feed, so a change or outage in
+            // the per-location endpoint costs detail, not the feature.
+            if (state.location) {
+                try {
+                    const { lat, lon } = state.location;
+                    const resp = await fetch(
+                        `/weather/local-forecast?lat=${lat}&lon=${lon}&hours=24&days=5`, { signal });
+                    if (!current()) return;
+                    if (resp.ok) {
+                        const data = await resp.json();
+                        if (!current()) return;
+                        renderForecast(data.days || [], data.hours || [], true);
+                        return;
+                    }
+                    // A 503 here is by design — the per-location endpoint is
+                    // undocumented and returns one on any upstream failure — so
+                    // this falls through to the national outlook below.
+                } catch (e) {
+                    // This catch is the *fallback* path, not an error path. An
+                    // abort must stop here rather than fall through: continuing
+                    // would fire the national fetch on an already-aborted signal,
+                    // which rejects instantly and renders "De verwachting is even
+                    // niet beschikbaar" — a visible failure where nothing failed.
+                    if (e.name === 'AbortError' || !current()) return;
                 }
-                
-                const data = await response.json();
-                
-                // Hide typing indicator
-                hideTyping();
-                
-                // Add AI response to chat
-                addAIMessage(data.ai_answer || 'Sorry, ik kon geen antwoord genereren.');
-                
-            } catch (error) {
-                hideTyping();
-                addAIMessage('Sorry, er is een fout opgetreden. Probeer het opnieuw.');
-                console.error('Chat error:', error);
+            }
+
+            try {
+                const resp = await fetch('/weather/forecast', { signal });
+                if (!current()) return;
+                if (!resp.ok) throw new Error('forecast');
+                const data = await resp.json();
+                if (!current()) return;
+                renderForecast(data.days || [], [], false);
+            } catch (e) {
+                if (e.name === 'AbortError' || !current()) return;
+                el.forecastStrip.innerHTML =
+                    `<p class="text-slate-400 text-xs">De verwachting is even niet beschikbaar.</p>`;
+            }
+        }
+
+        function newestObservation() {
+            const times = state.stations
+                .map((s) => s.observed_at)
+                .filter(Boolean)
+                .map(wallClockMs)
+                .filter((n) => !Number.isNaN(n));
+            return times.length ? Math.max(...times) : null;
+        }
+
+        function updateFreshness() {
+            const newest = newestObservation();
+            const station = state.station;
+            const stamp = station && station.observed_at ? hhmm(station.observed_at)
+                : (newest ? hhmm(new Date(newest).toISOString()) : null);
+            el.freshness.textContent = stamp
+                ? `Waarneming ${stamp} · Buienradar`
+                : 'Buienradar · pgvector RAG';
+        }
+
+        // Only sync when the data is actually stale — this used to fire on every
+        // single page load, fire-and-forget, with no feedback.
+        async function syncIfStale() {
+            const newest = newestObservation();
+            if (newest !== null && nowInAmsterdamMs() - newest < STALE_AFTER_MS) return;
+
+            el.freshness.textContent = 'Weerdata verversen…';
+            try {
+                await fetch('/weather/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}',
+                });
+                await loadStations();
+                if (state.location) selectNearestStation();
+            } catch (e) {
+                updateFreshness();
+            }
+        }
+
+        // ── Location handling ──────────────────────────────────────────────────
+
+        function storeLocation(loc) {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(loc));
+            } catch (e) { /* private mode — remembering is a nicety, not a requirement */ }
+        }
+
+        // Validate on read: a half-written or hand-edited entry must fall back to
+        // the "choose a location" state rather than break the app.
+        function readStoredLocation() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                if (!parsed || typeof parsed.name !== 'string') return null;
+                const lat = Number(parsed.lat), lon = Number(parsed.lon);
+                if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+                if (!inNetherlands(lat, lon)) return null;
+                return { name: parsed.name, province: parsed.province || '', lat, lon };
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function selectNearestStation() {
+            const { lat, lon } = state.location;
+
+            // Prefer a station that actually reports an air temperature. Five of the
+            // ~40 (a dike, a harbour, offshore platforms) report none, and picking
+            // one of those just because it is a kilometre closer hands the user a
+            // card full of dashes while a complete station sits just up the road.
+            let best = null, bestDistance = Infinity;
+            let fallback = null, fallbackDistance = Infinity;
+
+            for (const s of state.stations) {
+                if (s.lat === null || s.lon === null) continue;
+                const d = haversineKm(lat, lon, s.lat, s.lon);
+
+                if (d < fallbackDistance) { fallbackDistance = d; fallback = s; }
+                if (s.temperature !== null && s.temperature !== undefined && d < bestDistance) {
+                    bestDistance = d;
+                    best = s;
+                }
+            }
+
+            const chosen = best || fallback;
+            const distance = best ? bestDistance : fallbackDistance;
+            state.station = chosen
+                ? Object.assign({}, chosen, { distance_km: Math.round(distance * 10) / 10 })
+                : null;
+        }
+
+        function setLocation(loc, opts) {
+            state.location = loc;
+            // The default is not the user's choice, so don't persist it as one —
+            // otherwise a first visit would silently lock them into Amsterdam.
+            if (!loc.isDefault) storeLocation(loc);
+            selectNearestStation();
+
+            el.input.placeholder = loc.name;
+            el.input.value = '';
+
+            renderStationCard();
+            renderChips();
+            // Wipe the conversation with the transcript. Leaving it meant the
+            // panel looked empty while eight hidden turns about the previous
+            // town still travelled with the next question — so "en morgen?"
+            // asked in Maastricht resolved against Amsterdam.
+            state.history = [];
+            // Anything still in flight for the previous location is now stale.
+            // Deliberately *not* bumped by the refresh button, which re-runs
+            // loadForecast for the same place — bumping there would make every
+            // refresh abort its own request and render nothing.
+            state.generation += 1;
+            // The previous town's venues are not this town's. Left in place they
+            // sat on the map until the new fetch landed, and stayed for good if it
+            // never did.
+            state.venues = [];
+            renderPoiLayer();
+            renderWelcome();
+            renderFocus();
+            updateFreshness();
+            // Forecast and activities are both per-coordinate, so both follow the location.
+            loadForecast();
+            loadActivities();
+
+            // Start at the top of the card. On a short viewport the panel scrolls,
+            // and landing mid-card hides the headline number — the temperature is
+            // the one thing that must never be scrolled out of view on arrival.
+            el.panelBody.scrollTop = 0;
+
+            if (!opts || opts.fly !== false) {
+                // On mobile the panel is a bottom sheet covering ~58% of the screen,
+                // so a centred marker sits behind it. Shift the target up by half the
+                // covered height so the location — and the venues around it — stay in
+                // the visible strip.
+                const panel = document.getElementById('panel');
+                const covered = MOBILE_QUERY.matches ? panel.getBoundingClientRect().height : 0;
+
+                // The compensation used to be a `map.once('moveend', …)` armed
+                // beside the flight. `flyTo` begins with `_stop()`, which cancels
+                // an in-flight animation *without* firing moveend — so a listener
+                // from an interrupted flight stayed armed and fired at the end of
+                // the next one. Tap a venue row within 0.8s of picking a place and
+                // the map jumped down half a panel height at zoom 13, compensating
+                // for a sheet that was never in the way.
+                //
+                // Folding the offset into the target removes the listener, and with
+                // it the whole class of problem: there is nothing left to fire late.
+                // Projected at the *target* zoom, not the current one: half a
+                // panel height is a fixed number of screen pixels, and how many
+                // metres that is depends entirely on the zoom you land at.
+                const FLY_ZOOM = 10;
+                const target = covered
+                    ? map.unproject(map.project([loc.lat, loc.lon], FLY_ZOOM)
+                                       .add([0, covered / 2]), FLY_ZOOM)
+                    : L.latLng(loc.lat, loc.lon);
+                map.flyTo(target, FLY_ZOOM, { duration: 0.8 });
+            }
+        }
+
+        // Delegated: the strip is re-rendered on every location change, so binding
+        // to the element itself would go stale.
+        el.forecastStrip.addEventListener('scroll', (e) => {
+            const strip = e.target.closest ? e.target.closest('.hour-strip') : null;
+            if (!strip) return;
+            strip.classList.toggle('at-end',
+                strip.scrollWidth - strip.clientWidth - strip.scrollLeft < 4);
+        }, true);
+
+        function updateScrollHint() {
+            const body = el.panelBody;
+            const more = body.scrollHeight - body.clientHeight - body.scrollTop > 8;
+            el.scrollHint.classList.toggle('visible', more);
+        }
+
+        el.panelBody.addEventListener('scroll', updateScrollHint, { passive: true });
+        new ResizeObserver(updateScrollHint).observe(el.panelBody);
+        new MutationObserver(updateScrollHint)
+            .observe(el.panelBody, { childList: true, subtree: true });
+
+        // ── Rendering ──────────────────────────────────────────────────────────
+
+        function renderStationCard() {
+            const loc = state.location;
+            const s = state.station;
+
+            if (!s) {
+                el.stationCard.innerHTML = `
+                    <div class="rounded-xl bg-slate-800/60 p-4">
+                        <p class="text-white font-semibold">${escapeHtml(loc.name)}</p>
+                        <p class="text-slate-400 text-sm mt-1">Nog geen meetgegevens geladen.</p>
+                    </div>`;
+                return;
+            }
+
+            const showFeels = s.feeltemperature !== null && s.feeltemperature !== undefined &&
+                s.temperature !== null && s.temperature !== undefined &&
+                Math.abs(s.feeltemperature - s.temperature) >= 1;
+
+            const rows = [];
+            // Only list "voelt als" when it actually differs — a dash here reads as
+            // "not measured" when it really means "same as the actual temperature".
+            if (showFeels) rows.push(['Voelt als', `${nlNumber(s.feeltemperature)}°C`]);
+            rows.push(
+                ['Wind', s.windspeed !== null && s.windspeed !== undefined
+                    ? `${nlNumber(s.windspeed)} m/s ${escapeHtml(s.winddirection || '')}`.trim() : '—'],
+                ['Windstoten', s.windgust !== null && s.windgust !== undefined ? `${nlNumber(s.windgust)} m/s` : '—'],
+                ['Luchtvochtigheid', s.humidity !== null && s.humidity !== undefined ? `${Math.round(s.humidity)}%` : '—'],
+                ['Zicht', s.visibility !== null && s.visibility !== undefined
+                    ? `${nlNumber(s.visibility / 1000)} km` : '—'],
+                ['Luchtdruk', s.pressure !== null && s.pressure !== undefined
+                    ? `${Math.round(s.pressure)} hPa` : '—'],
+                ['Grondtemp.', s.groundtemperature !== null && s.groundtemperature !== undefined
+                    ? `${nlNumber(s.groundtemperature)}°C` : '—'],
+                ['Regen (1u)', s.rainlasthour !== null && s.rainlasthour !== undefined
+                    ? `${nlNumber(s.rainlasthour)} mm` : '—'],
+            );
+
+            const provenanceBits = [escapeHtml(s.location)];
+            if (s.distance_km !== null && s.distance_km !== undefined) {
+                provenanceBits.push(`${nlNumber(s.distance_km)} km`);
+            }
+            if (hhmm(s.observed_at)) provenanceBits.push(`gemeten ${hhmm(s.observed_at)}`);
+
+            el.stationCard.innerHTML = `
+                <div class="rounded-xl bg-slate-800/60 p-4">
+                    <div class="flex items-baseline justify-between gap-2">
+                        <p class="text-white font-semibold truncate">${escapeHtml(loc.name)}</p>
+                        <p class="text-slate-400 text-xs flex-shrink-0">${escapeHtml(loc.province || '')}</p>
+                    </div>
+                    ${loc.isDefault ? `<p class="text-[13px] text-blue-300/80 mt-1">
+                        Standaardlocatie — zoek je eigen plaats of gebruik de locatieknop bovenaan.</p>` : ''}
+                    <div class="flex items-center gap-3 mt-3">
+                        <span class="text-4xl leading-none flex-shrink-0" role="img"
+                              aria-label="${escapeHtml(s.weatherdescription || 'weer')}">${conditionEmoji(s.icon_url)}</span>
+                        <div class="min-w-0">
+                            <p class="text-4xl font-bold leading-none" style="color:${tempColor(s.temperature)}">
+                                ${s.temperature !== null && s.temperature !== undefined ? nlNumber(s.temperature) + '°' : '—'}
+                            </p>
+                            <p class="text-slate-300 text-sm mt-1 truncate">${escapeHtml(s.weatherdescription || '—')}</p>
+                        </div>
+                    </div>
+                    <details id="stationDetails" class="mt-3" ${state.detailsOpen ? 'open' : ''}>
+                        <summary class="text-[13px] text-slate-400 cursor-pointer select-none
+                                        hover:text-slate-200 transition-colors list-none">
+                            <i class="fas fa-chevron-right mr-1 text-[12px] transition-transform" aria-hidden="true"></i>Meer metingen
+                        </summary>
+                        <dl class="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-2 text-xs">
+                            ${rows.map(([label, value]) => `
+                                <div class="flex justify-between gap-2 border-b border-white/5 pb-1">
+                                    <dt class="text-slate-400">${label}</dt>
+                                    <dd class="text-slate-200 text-right">${value}</dd>
+                                </div>`).join('')}
+                        </dl>
+                    </details>
+                    <p class="text-[13px] text-slate-400 mt-3">
+                        <i class="fas fa-satellite-dish mr-1" aria-hidden="true"></i>${provenanceBits.join(' · ')}
+                    </p>
+                </div>`;
+        }
+
+        // A day's forecast doesn't warrant decimals, and the two sources disagree on
+        // type anyway: the open feed returns strings ("26"), the per-location one
+        // floats (18.3). Round both so the strip reads consistently.
+        function degrees(value) {
+            if (value === null || value === undefined || value === '') return '—';
+            const n = Number(value);
+            return Number.isFinite(n) ? `${Math.round(n)}°` : '—';
+        }
+
+        const WEEKDAYS_SHORT = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
+
+        function dayLabel(day) {
+            if (day.weekday) return day.weekday.slice(0, 2);
+            if (day.date) {
+                // Parse as a plain date; the label is the weekday, not a moment in time.
+                const [y, m, d] = day.date.split('-').map(Number);
+                return WEEKDAYS_SHORT[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+            }
+            return '';
+        }
+
+        function renderForecast(days, hours, isLocal) {
+            if (!days.length && !(hours || []).length) {
+                el.forecastStrip.innerHTML =
+                    `<p class="text-slate-400 text-xs">Nog geen verwachting beschikbaar.</p>`;
+                return;
+            }
+
+            const heading = isLocal
+                ? `Verwachting voor ${escapeHtml(state.location ? state.location.name : 'deze plek')}`
+                : `Landelijke verwachting <span class="text-slate-400">— de open feed geeft alleen een landelijk vooruitzicht</span>`;
+
+            // Two blocks that look alike need saying apart. Without these labels
+            // the panel showed a row of times and a row of days under one
+            // heading, and nothing told the reader they were different things —
+            // let alone that the first scrolls sideways.
+            const hourly = (hours || []).length ? `
+                <p class="strip-label">Per uur <span class="strip-hint">— sleep opzij voor later</span></p>
+                <div class="hour-strip flex gap-2 overflow-x-auto pb-2 mb-3 -mx-1 px-1"
+                     tabindex="0" role="list" aria-label="Verwachting per uur, sleep of gebruik de pijltjestoetsen">
+                    ${hours.slice(0, 24).map((h) => `
+                        <div class="flex-shrink-0 text-center w-11" role="listitem">
+                            <p class="text-[12px] text-slate-400">${escapeHtml((h.time || '').slice(11, 16))}</p>
+                            <div class="text-base my-0.5" role="img" aria-hidden="true">${conditionEmoji(h.icon_url)}</div>
+                            <p class="text-[13px] text-white">${h.temperature !== null && h.temperature !== undefined ? Math.round(h.temperature) + '°' : '—'}</p>
+                            <p class="text-[12px] text-blue-300 h-4">
+                                ${h.precipitation_mm > 0 ? nlNumber(h.precipitation_mm) + ' mm' : ''}</p>
+                            <!-- The emoji above is decorative and hidden, so the
+                                 condition would otherwise never be announced. A
+                                 hidden span rather than an aria-label on the cell:
+                                 a plain div has a generic role, screen readers drop
+                                 labels on those, and where they don't the time and
+                                 temperature get read twice. It inherits the strip's
+                                 colour so the contrast check keeps passing on it. -->
+                            ${h.description ? `<span class="visually-hidden">${escapeHtml(h.description)}</span>` : ''}
+                        </div>`).join('')}
+                </div>` : '';
+
+            // A re-render replaces the strip wholesale, and the strip is now
+            // focusable — so a keyboard user who has tabbed into it and then hits
+            // Ververs, or picks another place, is silently dumped at the top of
+            // the document. Remember where they were and put them back.
+            const oldStrip = el.forecastStrip.querySelector('.hour-strip');
+            const hadFocus = oldStrip && oldStrip.contains(document.activeElement);
+            const wasScrolledTo = oldStrip ? oldStrip.scrollLeft : 0;
+
+            el.forecastStrip.innerHTML = `
+                <div class="rounded-xl bg-slate-800/60 p-3">
+                    <p class="text-slate-400 text-xs mb-2">${heading}</p>
+                    ${hourly}
+                    <p class="strip-label">Komende dagen</p>
+                    <div class="day-strip">
+                        ${days.slice(0, 5).map((d) => `
+                            <div>
+                                <p class="day-label${d.is_partial ? ' partial' : ''}"
+                                   ${d.is_partial ? 'title="Alleen de resterende uren van vandaag"' : ''}>${escapeHtml(d.is_partial ? 'vandaag' : dayLabel(d))}</p>
+                                <div class="day-icon" role="img" aria-label="${escapeHtml(d.description || 'weer')}"
+                                     title="${escapeHtml(d.description || '')}">${conditionEmoji(d.icon_url)}</div>
+                                <p class="day-high">${degrees(d.max_temperature)}</p>
+                                <p class="day-low">${degrees(d.min_temperature)}</p>
+                                <p class="day-rain">${d.rain_chance !== null && d.rain_chance !== undefined ? d.rain_chance + '%' : ''}</p>
+                            </div>`).join('')}
+                    </div>
+                </div>`;
+
+            if (hadFocus) {
+                const strip = el.forecastStrip.querySelector('.hour-strip');
+                if (strip) {
+                    strip.scrollLeft = wasScrolledTo;
+                    strip.focus();
+                }
+            }
+        }
+
+        const VENUE_EMOJI = Object.assign(Object.create(null), {
+            // One per venue type. The list grew from 9 to 28 when the type list
+            // was rebuilt and OpenStreetMap was added, and this table did not —
+            // so two thirds of venues fell back to a generic pin, and two castles
+            // in the same list showed different icons depending on which Wikidata
+            // class they happened to carry.
+            //
+            // Wikipedia/Wikidata types
+            museum: '🏛️', kunstmuseum: '🖼️', museumhuis: '🏠', openluchtmuseum: '🏘️',
+            bioscoop: '🎬', theater: '🎭', aquarium: '🐠',
+            kasteel: '🏰', burcht: '🏰', fort: '🛡️',
+            pretpark: '🎢', themapark: '🎢', dierentuin: '🦁', kinderboerderij: '🐐',
+            park: '🌳', tuin: '🌷', 'botanische tuin': '🌿', beeldenpark: '🗿',
+            natuurgebied: '🌾', 'nationaal park': '🏞️',
+            // OpenStreetMap types
+            speelparadijs: '🧸', trampolinepark: '🤸', bowlingbaan: '🎳',
+            escaperoom: '🔐', waterpark: '🏊', zwembad: '🏊',
+            midgetgolf: '⛳', klimhal: '🧗',
+        });
+
+        async function loadActivities() {
+            if (!state.location) return;
+            const { lat, lon } = state.location;
+
+            const generation = state.generation;
+            const current = () => state.generation === generation;
+
+            if (activitiesController) activitiesController.abort();
+            activitiesController = new AbortController();
+
+            // Drop the previous location's venues before asking for the new
+            // ones. The generation guard already stops a late reply from
+            // overwriting a newer one, but it does nothing about the gap in
+            // between: until the new list arrives the map still carries the old
+            // markers, under a heading that now names a different town. Locally
+            // that gap is about fifty milliseconds and invisible; against the
+            // deployed app it is seconds, and four markers from the previous
+            // town were still standing there.
+            state.venues = [];
+            renderPoiLayer();
+            el.activityCard.innerHTML =
+                `<p class="text-slate-300 text-xs">Uitjes zoeken…</p>`;
+
+            try {
+                const resp = await fetch(`/weather/activities?lat=${lat}&lon=${lon}`,
+                                         { signal: activitiesController.signal });
+                if (!current()) return;
+                if (!resp.ok) throw new Error('activities');
+                const data = await resp.json();
+                if (!current()) return;
+                renderActivities(data);
+            } catch (e) {
+                // The catch clears `state.venues` and the map layer, so a late one
+                // would wipe the venues of the location the user is now looking at.
+                if (e.name === 'AbortError' || !current()) return;
+                // Otherwise silent: this is a bonus panel, not the reason anyone
+                // opened the app.
+                el.activityCard.innerHTML = '';
+                state.venues = [];
+                renderPoiLayer();
+            }
+        }
+
+        function renderActivities(data) {
+            const indoor = data.binnen || [];
+            const outdoor = data.buiten || [];
+
+            if (!indoor.length && !outdoor.length) {
+                el.activityCard.innerHTML =
+                    `<p class="text-slate-400 text-xs">Geen uitjes bekend in deze omgeving.</p>`;
+                state.venues = [];
+                renderPoiLayer();
+                return;
+            }
+
+            // On a mixed day show both kinds; the forecast doesn't support picking.
+            let picks, heading;
+            if (data.advies === 'binnen') {
+                picks = indoor.slice(0, 4);
+                heading = `Vandaag beter binnen — ${escapeHtml(data.reden)}`;
+            } else if (data.advies === 'buiten') {
+                picks = outdoor.slice(0, 4);
+                heading = `Mooi weer om eropuit te gaan — ${escapeHtml(data.reden)}`;
+            } else {
+                picks = indoor.slice(0, 2).concat(outdoor.slice(0, 2));
+                heading = `Wisselvallig — ${escapeHtml(data.reden)}, dus van allebei iets`;
+            }
+            if (!picks.length) picks = (indoor.length ? indoor : outdoor).slice(0, 4);
+
+            const kindLabel = data.advies === 'binnen' ? 'dus binnen'
+                            : data.advies === 'buiten' ? 'dus buiten'
+                            : 'dus van allebei iets';
+
+            state.venues = picks;
+
+            el.activityCard.innerHTML = `
+                <div class="rounded-xl bg-slate-800/60 p-3">
+                    <p class="text-slate-300 text-[13px] font-medium uppercase tracking-wide mb-1">
+                        <i class="fas fa-map-location-dot mr-1 text-purple-400" aria-hidden="true"></i>Wat te doen
+                    </p>
+                    <p class="text-slate-400 text-xs mb-2">${heading}</p>
+                    <p class="text-slate-400 text-[12px] mb-2 pb-2 border-b border-white/10">
+                        ${escapeHtml(data.reden || '')} → ${kindLabel}, gezocht binnen
+                        ${nlNumber(data.straal_km || 25)} km, dichtstbij eerst
+                    </p>
+                    <ul class="space-y-1">
+                        ${picks.map((v, i) => `
+                            <li>
+                                <button type="button" class="venue w-full text-left flex items-center gap-2 px-1 py-1 rounded hover:bg-slate-700/60 transition-colors"
+                                        data-index="${i}">
+                                    <span aria-hidden="true">${VENUE_EMOJI[v.type] || '📍'}</span>
+                                    <span class="flex-1 text-white text-xs truncate">${escapeHtml(v.name)}</span>
+                                    <span class="text-[12px] text-slate-400 flex-shrink-0">${nlNumber(v.distance_km)} km</span>
+                                    <i class="fas fa-location-dot text-[12px] text-slate-400 flex-shrink-0" aria-hidden="true"></i>
+                                </button>
+                                ${v.openingstijden ? `<p class="text-[12px] text-slate-400 pl-7 pb-1">
+                                    <i class="fas fa-clock mr-1" aria-hidden="true"></i>${escapeHtml(v.openingstijden)}</p>` : ''}
+                            </li>`).join('')}
+                    </ul>
+                    <p class="text-[12px] text-slate-400 mt-2 pt-2 border-t border-white/10">
+                        ${picks.every(v => v.openingstijden)
+                          ? 'Prijzen staan er niet bij — check die zelf.'
+                          : 'Openingstijden en prijzen staan er niet altijd bij — check die zelf.'}
+                        Bron: ${escapeHtml(data.bron || 'Wikipedia & Wikidata, CC BY-SA 4.0')}.
+                    </p>
+                </div>`;
+
+            renderPoiLayer();
+        }
+
+        function renderPoiLayer() {
+            poiLayer.clearLayers();
+            poiMarkers = [];
+            (state.venues || []).forEach((venue, index) => {
+                if (venue.lat === null || venue.lon === null) return;
+
+                // The true coordinates travel with the element. Nothing here
+                // moves a marker off its position, and these attributes are how a
+                // test can prove that rather than take it on trust.
+                const marker = L.marker([venue.lat, venue.lon], {
+                    icon: L.divIcon({
+                        html: `<div class="poi-dot" data-index="${index}"
+                                style="width:24px;height:24px;border-radius:50%;
+                                background:rgba(147,51,234,0.92);display:flex;align-items:center;
+                                justify-content:center;font-size:12px;border:2px solid rgba(255,255,255,0.45);
+                                box-shadow:0 2px 6px rgba(0,0,0,0.45);">${VENUE_EMOJI[venue.type] || '📍'}</div>`,
+                        className: 'poi-marker',
+                        iconSize: [24, 24],
+                        iconAnchor: [12, 12],
+                    }),
+                    keyboard: false,
+                });
+                marker.venueIndex = index;
+
+                marker.bindPopup(
+                    `<div style="min-width:170px">
+                       <strong>${escapeHtml(venue.name)}</strong><br>
+                       <span style="color:#94a3b8;font-size:12px">${escapeHtml(venue.type || '')} · ${nlNumber(venue.distance_km)} km</span><br>
+                       ${safeUrl(venue.url) ? `<a href="${escapeHtml(safeUrl(venue.url))}" target="_blank" rel="noopener noreferrer"
+                          style="font-size:12px">Wikipedia ↗</a><br>` : ''}
+                       <span style="color:#64748b;font-size:11px">CC BY-SA 4.0 · check openingstijden zelf</span>
+                     </div>`
+                );
+                poiLayer.addLayer(marker);
+                poiMarkers[index] = marker;
+                marker.getElement()?.setAttribute('data-lat', venue.lat);
+                marker.getElement()?.setAttribute('data-lon', venue.lon);
+            });
+        }
+
+        // Short human label, longer engineered prompt — and the prompts carry the
+        // active location so the chips work wherever you are.
+        function chipDefinitions() {
+            const place = state.location ? state.location.name : 'Nederland';
+            return [
+                { icon: 'fa-temperature-half', label: 'Nu hier', prompt: `Wat is het actuele weer in ${place}?` },
+                { icon: 'fa-calendar-day', label: 'Morgen', prompt: `Wat wordt het weer morgen in ${place}?` },
+                { icon: 'fa-cloud-rain', label: 'Regen', prompt: 'Waar regent het?' },
+                { icon: 'fa-temperature-high', label: 'Warmste plek', prompt: 'Waar is het het warmst?' },
+                { icon: 'fa-map-location-dot', label: 'Wat te doen?',
+                  prompt: `Wat kan ik vandaag doen in ${place}?` },
+                { icon: 'fa-calendar-check', label: 'Beste dag',
+                  prompt: `Welke dag is deze week het beste om eropuit te gaan in ${place}?` },
+            ];
+        }
+
+        function renderChips() {
+            el.chips.innerHTML = chipDefinitions().map((c) => `
+                <button type="button" class="chip px-3 py-1.5 bg-slate-700/70 hover:bg-blue-600 text-white text-xs rounded-full"
+                        data-prompt="${escapeHtml(c.prompt)}">
+                    <i class="fas ${c.icon} mr-1" aria-hidden="true"></i>${escapeHtml(c.label)}
+                </button>`).join('');
+        }
+
+        function renderWelcome() {
+            el.chatMessages.innerHTML = `
+                <div class="flex items-start gap-2">
+                    <div class="w-7 h-7 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
+                        <i class="fas fa-robot text-white text-[12px]" aria-hidden="true"></i>
+                    </div>
+                    <div class="bg-slate-700/60 rounded-2xl rounded-tl-none px-3 py-2.5 max-w-[85%]">
+                        <p class="text-white text-sm">Vraag iets over het weer in
+                            <strong>${escapeHtml(state.location.name)}</strong>, of kies een snelkoppeling.</p>
+                    </div>
+                </div>`;
+        }
+
+        function addUserMessage(text) {
+            const div = document.createElement('div');
+            div.className = 'flex items-start gap-2 justify-end fade-in';
+            div.innerHTML = `
+                <div class="bg-blue-600 rounded-2xl rounded-tr-none px-3 py-2.5 max-w-[85%]">
+                    <p class="text-white text-sm">${escapeHtml(text)}</p>
+                </div>
+                <div class="w-7 h-7 bg-slate-600 rounded-full flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-user text-white text-[12px]" aria-hidden="true"></i>
+                </div>`;
+            el.chatMessages.appendChild(div);
+            scrollChat();
+        }
+
+        function addAIMessage(data) {
+            const answer = (data && data.ai_answer) || 'Ik kon hier geen antwoord op vinden.';
+            const prov = data && data.provenance;
+            const sources = (data && data.results) || [];
+
+            let provHtml = '';
+            if (prov && prov.route === 'activity') {
+                // A different source needs a different label: a venue suggestion
+                // did not come from a measuring station, and the satellite-dish
+                // icon would say it did.
+                provHtml = `<p class="text-[13px] text-slate-400 mt-2 pt-2 border-t border-white/10">
+                    <i class="fas fa-map-location-dot mr-1" aria-hidden="true"></i>${escapeHtml(prov.bron || 'Wikipedia & Wikidata')}
+                    · openingstijden onbekend</p>`;
+            } else if (prov && prov.station) {
+                const bits = [escapeHtml(prov.station)];
+                if (prov.distance_km !== null && prov.distance_km !== undefined) {
+                    bits.push(`${nlNumber(prov.distance_km)} km`);
+                }
+                if (hhmm(prov.observed_at)) bits.push(`gemeten ${hhmm(prov.observed_at)}`);
+                provHtml = `<p class="text-[13px] text-slate-400 mt-2 pt-2 border-t border-white/10">
+                    <i class="fas fa-satellite-dish mr-1" aria-hidden="true"></i>${bits.join(' · ')}</p>`;
+            }
+
+            // Retrieval quality belongs in metadata, not glued onto the prose —
+            // this is where the pgvector similarity scores surface.
+            let sourcesHtml = '';
+            const scored = sources.filter((r) => typeof r.similarity_score === 'number');
+            if (scored.length) {
+                sourcesHtml = `
+                    <details class="mt-2 pt-2 border-t border-white/10">
+                        <summary class="text-[13px] text-slate-400 cursor-pointer hover:text-slate-200">
+                            Bronnen (${scored.length})
+                        </summary>
+                        <ul class="mt-2 space-y-1.5">
+                            ${scored.map((r) => {
+                                const pct = Math.max(0, Math.min(100, Math.round(r.similarity_score * 100)));
+                                return `<li>
+                                    <div class="flex justify-between text-[13px] text-slate-300 gap-2">
+                                        <span class="truncate">${escapeHtml(r.location || '—')}</span>
+                                        <span class="text-slate-400 flex-shrink-0">${pct}%</span>
+                                    </div>
+                                    <div class="h-1 bg-slate-700 rounded-full mt-0.5 overflow-hidden">
+                                        <div class="h-full bg-blue-500" style="width:${pct}%"></div>
+                                    </div>
+                                </li>`;
+                            }).join('')}
+                        </ul>
+                    </details>`;
+            }
+
+            const div = document.createElement('div');
+            div.className = 'flex items-start gap-2 fade-in';
+            div.innerHTML = `
+                <div class="w-7 h-7 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-robot text-white text-[12px]" aria-hidden="true"></i>
+                </div>
+                <div class="bg-slate-700/60 rounded-2xl rounded-tl-none px-3 py-2.5 max-w-[85%]">
+                    <p class="text-white text-sm">${escapeHtml(answer).replace(/\n/g, '<br>')}</p>
+                    ${provHtml}
+                    ${sourcesHtml}
+                </div>`;
+            el.chatMessages.appendChild(div);
+            scrollChat();
+        }
+
+        // Errors live in the message list, in conversational order, and name a
+        // cause rather than a generic "er ging iets mis".
+        function addErrorMessage(text) {
+            const div = document.createElement('div');
+            div.className = 'flex items-start gap-2 fade-in';
+            div.setAttribute('role', 'alert');
+            div.innerHTML = `
+                <div class="w-7 h-7 bg-red-500/20 rounded-full flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-triangle-exclamation text-red-400 text-[12px]" aria-hidden="true"></i>
+                </div>
+                <div class="bg-red-500/10 border border-red-500/20 rounded-2xl rounded-tl-none px-3 py-2.5 max-w-[85%]">
+                    <p class="text-red-200 text-sm">${escapeHtml(text)}</p>
+                </div>`;
+            el.chatMessages.appendChild(div);
+            scrollChat();
+        }
+
+        function scrollChat() {
+            el.panelBody.scrollTop = el.panelBody.scrollHeight;
+        }
+
+        // ── Autocomplete ───────────────────────────────────────────────────────
+
+        let debounceTimer = null;
+        // The stylesheet's stacking breakpoint, as a value the script can read.
+        // These two used to be separate literals, and the JavaScript one was left
+        // behind at 720 — every viewport in between then got the bottom sheet
+        // without the pan that keeps the chosen location out from under it.
+        const MOBILE_QUERY = window.matchMedia('(max-width: 767px)');
+
+        let suggestController = null;
+        // Purely to stop paying for answers nobody will read. Correctness comes
+        // from `state.generation`, not from these: an aborted fetch still has to
+        // be *handled*, and `loadForecast`'s first catch is a fallback path
+        // rather than an error path.
+        let forecastController = null;
+        let activitiesController = null;
+
+        function closeSuggestions() {
+            el.suggestions.classList.add('hidden');
+            el.suggestions.innerHTML = '';
+            el.input.setAttribute('aria-expanded', 'false');
+            el.input.removeAttribute('aria-activedescendant');
+            state.suggestions = [];
+            state.activeSuggestion = -1;
+        }
+
+        function showSearchStatus(message) {
+            if (!message) {
+                el.searchStatus.classList.add('hidden');
+                el.searchStatus.textContent = '';
+                return;
+            }
+            el.searchStatus.textContent = message;
+            el.searchStatus.classList.remove('hidden');
+        }
+
+        function renderSuggestions(items, emptyMessage) {
+            state.suggestions = items;
+            state.activeSuggestion = -1;
+
+            if (!items.length) {
+                el.suggestions.innerHTML =
+                    `<li class="px-4 py-3 text-slate-400 text-sm">${escapeHtml(emptyMessage)}</li>`;
+            } else {
+                el.suggestions.innerHTML = items.map((s, i) => `
+                    <li role="none">
+                        <button type="button" role="option" aria-selected="false" id="suggestion-${i}"
+                                data-index="${i}"
+                                class="suggestion w-full text-left px-4 py-2.5 flex items-baseline justify-between gap-3 transition-colors">
+                            <span class="text-white text-sm font-medium truncate">${escapeHtml(s.name)}</span>
+                            <span class="text-slate-400 text-xs flex-shrink-0">${escapeHtml(s.province || '')}</span>
+                        </button>
+                    </li>`).join('');
+            }
+
+            el.suggestions.classList.remove('hidden');
+            el.input.setAttribute('aria-expanded', 'true');
+        }
+
+        function highlightSuggestion(index) {
+            const options = el.suggestions.querySelectorAll('.suggestion');
+            options.forEach((opt, i) => opt.setAttribute('aria-selected', i === index ? 'true' : 'false'));
+            state.activeSuggestion = index;
+            if (index >= 0 && options[index]) {
+                el.input.setAttribute('aria-activedescendant', `suggestion-${index}`);
+                options[index].scrollIntoView({ block: 'nearest' });
+            } else {
+                el.input.removeAttribute('aria-activedescendant');
+            }
+        }
+
+        async function fetchSuggestions(query) {
+            if (suggestController) suggestController.abort();
+            suggestController = new AbortController();
+
+            renderSuggestions([], 'Zoeken…');
+
+            try {
+                const resp = await fetch(`/weather/geocode/suggest?q=${encodeURIComponent(query)}`,
+                    { signal: suggestController.signal });
+
+                if (resp.status === 503) {
+                    renderSuggestions([], 'Zoekdienst is tijdelijk niet bereikbaar.');
+                    return;
+                }
+                if (!resp.ok) {
+                    renderSuggestions([], 'Zoeken lukte niet. Probeer het nog eens.');
+                    return;
+                }
+
+                const data = await resp.json();
+                renderSuggestions(data.suggestions || [], 'Geen plaats gevonden in Nederland.');
+            } catch (e) {
+                if (e.name !== 'AbortError') {
+                    renderSuggestions([], 'Geen verbinding met de zoekdienst.');
+                }
+            }
+        }
+
+        function pickSuggestion(index) {
+            const s = state.suggestions[index];
+            if (!s) return;
+            closeSuggestions();
+            showSearchStatus(null);
+            el.input.blur();
+            setLocation({ name: s.name, province: s.province, lat: s.lat, lon: s.lon });
+        }
+
+        el.input.addEventListener('input', () => {
+            const query = el.input.value.trim();
+            clearTimeout(debounceTimer);
+
+            if (query.length < 2) {
+                if (query.length === 0) closeSuggestions();
+                else renderSuggestions([], 'Begin te typen om te zoeken.');
+                return;
+            }
+
+            debounceTimer = setTimeout(() => fetchSuggestions(query), DEBOUNCE_MS);
+        });
+
+        el.input.addEventListener('keydown', (e) => {
+            const count = state.suggestions.length;
+
+            if (e.key === 'ArrowDown' && count) {
+                e.preventDefault();
+                highlightSuggestion((state.activeSuggestion + 1) % count);
+            } else if (e.key === 'ArrowUp' && count) {
+                e.preventDefault();
+                highlightSuggestion((state.activeSuggestion - 1 + count) % count);
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (state.activeSuggestion >= 0) pickSuggestion(state.activeSuggestion);
+                else if (count === 1) pickSuggestion(0);
+            } else if (e.key === 'Escape') {
+                closeSuggestions();
+                el.input.blur();
             }
         });
-        
-        function addUserMessage(text) {
-            const messageDiv = document.createElement('div');
-            messageDiv.className = 'flex items-start space-x-2 justify-end fade-in';
-            messageDiv.innerHTML = `
-                <div class="bg-blue-600 rounded-2xl rounded-tr-none p-3 max-w-xs">
-                    <p class="text-white text-sm">${escapeHtml(text)}</p>
-                </div>
-                <div class="w-8 h-8 bg-slate-600 rounded-full flex items-center justify-center flex-shrink-0">
-                    <i class="fas fa-user text-white text-xs"></i>
-                </div>
-            `;
-            chatMessages.appendChild(messageDiv);
-            chatMessages.scrollTop = chatMessages.scrollHeight;
-        }
-        
-        function addAIMessage(text) {
-            const messageDiv = document.createElement('div');
-            messageDiv.className = 'flex items-start space-x-2 fade-in';
-            messageDiv.innerHTML = `
-                <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center flex-shrink-0">
-                    <i class="fas fa-robot text-white text-xs"></i>
-                </div>
-                <div class="bg-slate-700/60 rounded-2xl rounded-tl-none p-3 max-w-xs">
-                    <p class="text-white text-sm">${escapeHtml(text)}</p>
-                </div>
-            `;
-            chatMessages.appendChild(messageDiv);
-            chatMessages.scrollTop = chatMessages.scrollHeight;
-        }
-        
-        function showTyping() {
-            typingIndicator.classList.remove('hidden');
-            chatMessages.scrollTop = chatMessages.scrollHeight;
-        }
-        
-        function hideTyping() {
-            typingIndicator.classList.add('hidden');
-        }
-        
-        function escapeHtml(text) {
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
-        }
-        
-        // Store stations globally for search
-        let allStations = [];
-        
-        // Auto-sync weather data on page load (ensure fresh data)
-        console.log('🔄 Auto-syncing weather data...');
-        fetch('/weather/sync', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({})
-        })
-            .then(response => response.json())
-            .then(syncResult => {
-                console.log(`✅ Synced ${syncResult.synced_documents} weather stations`);
-            })
-            .catch(error => {
-                console.warn('⚠️ Auto-sync failed (will use cached data):', error);
-            });
-        
-        // 🌍 Auto-detect user location (like OpenWeer)
-        if (navigator.geolocation) {
-            console.log('📍 Requesting user location...');
+
+        el.suggestions.addEventListener('click', (e) => {
+            const button = e.target.closest('.suggestion');
+            if (button) pickSuggestion(Number(button.dataset.index));
+        });
+
+        document.addEventListener('mousedown', (e) => {
+            if (!document.getElementById('searchWrap').contains(e.target)) closeSuggestions();
+        });
+
+        // ── Geolocation ────────────────────────────────────────────────────────
+
+        function useMyLocation(button) {
+            if (!navigator.geolocation) {
+                showSearchStatus('Deze browser ondersteunt geen locatiebepaling — zoek je plaats via de balk bovenaan.');
+                return;
+            }
+
+            const original = button ? button.innerHTML : null;
+            if (button) {
+                button.disabled = true;
+                button.innerHTML = '<i class="fas fa-circle-notch fa-spin mr-2" aria-hidden="true"></i>Locatie zoeken…';
+            }
+
+            const restore = () => {
+                if (button) { button.disabled = false; button.innerHTML = original; }
+            };
+
             navigator.geolocation.getCurrentPosition(
                 async (position) => {
+                    restore();
                     const lat = position.coords.latitude;
                     const lon = position.coords.longitude;
-                    
-                    console.log(`✅ Location detected: (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
-                    
-                    try {
-                        // Find nearest weather station
-                        const response = await fetch('/weather/user-location', {
-                            method: 'POST',
-                            headers: {'Content-Type': 'application/json'},
-                            body: JSON.stringify({ lat, lon })
-                        });
-                        
-                        const data = await response.json();
-                        
-                        if (data.success && data.station) {
-                            const station = data.station;
-                            console.log(`📍 Nearest station: ${station.location} (${station.distance_km} km away)`);
-                            
-                            // Center map on user location
-                            map.setView([lat, lon], 10);
-                            
-                            // Auto-populate welcome message with personalized weather
-                            const welcomeMsg = `👋 Je bevindt je bij ${station.location}! Het is nu ${station.temperature}°C en ${station.weatherdescription.toLowerCase()}. Stel me een vraag over het weer!`;
-                            
-                            // Replace welcome message
-                            const firstMsg = document.querySelector('#chatMessages .flex');
-                            if (firstMsg) {
-                                firstMsg.querySelector('p').textContent = welcomeMsg;
-                            }
-                        }
-                    } catch (error) {
-                        console.error('❌ Failed to get nearest station:', error);
+
+                    if (!inNetherlands(lat, lon)) {
+                        showSearchStatus('Je locatie ligt buiten Nederland — deze app dekt alleen Nederlandse meetstations.');
+                        return;
                     }
+
+                    showSearchStatus(null);
+                    setLocation({ name: 'Mijn locatie', province: '', lat, lon });
                 },
                 (error) => {
-                    console.log('⚠️ Location access denied or unavailable. Using default view.');
-                    console.log('Error:', error.message);
-                }
+                    restore();
+                    // Every message ends with something the user can actually do.
+                    const messages = {
+                        1: 'Geen toestemming gekregen voor je locatie — zoek je plaats via de balk bovenaan.',
+                        2: 'Je locatie kon niet bepaald worden — zoek je plaats via de balk bovenaan.',
+                        3: 'Het bepalen van je locatie duurde te lang — probeer opnieuw, of zoek je plaats bovenaan.',
+                    };
+                    showSearchStatus(messages[error.code] || 'Locatiebepaling mislukte — zoek je plaats via de balk bovenaan.');
+                },
+                { timeout: 15000, maximumAge: 60000 }
             );
-        } else {
-            console.log('⚠️ Geolocation not supported by browser.');
         }
-        
-        // Load weather stations and add markers
-        fetch('/weather/stations')
-            .then(response => response.json())
-            .then(data => {
-                const stations = data.stations || [];
-                allStations = stations; // Store for search functionality
-                
-                stations.forEach(station => {
-                    // Create custom icon based on temperature
-                    const iconHtml = `
-                        <div style="
-                            background: linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(147, 51, 234, 0.9));
-                            color: white;
-                            width: 40px;
-                            height: 40px;
-                            border-radius: 50%;
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                            font-size: 18px;
-                            border: 2px solid rgba(255, 255, 255, 0.3);
-                            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-                            cursor: pointer;
-                            transition: transform 0.2s;
-                        ">${station.temperature ? Math.round(station.temperature) + '°' : '?'}</div>
-                    `;
-                    
-                    const customIcon = L.divIcon({
-                        html: iconHtml,
-                        className: 'custom-weather-marker',
-                        iconSize: [40, 40],
-                        iconAnchor: [20, 20]
-                    });
-                    
-                    const marker = L.marker([station.lat, station.lon], { icon: customIcon }).addTo(map);
-                    
-                    // Popup content
-                    const popupContent = `
-                        <div style="min-width: 180px; padding: 8px; color: #1e293b;">
-                            <h3 style="margin: 0 0 8px 0; font-size: 14px; font-weight: bold; color: #0f172a;">${station.location}</h3>
-                            <div style="font-size: 13px; margin-bottom: 8px;">
-                                <div style="margin: 4px 0;">🌡️ <strong>${station.temperature ? station.temperature + '°C' : 'N/A'}</strong></div>
-                                <div style="margin: 4px 0;">☁️ ${station.weatherdescription || 'Onbekend'}</div>
-                                ${station.windspeed ? '<div style="margin: 4px 0;">💨 ' + station.windspeed + ' m/s</div>' : ''}
-                            </div>
-                            <button 
-                                onclick="queryStation('${station.location.replace(/'/g, "\\'")}')"
-                                style="
-                                    background: linear-gradient(135deg, #3b82f6, #9333ea);
-                                    color: white;
-                                    border: none;
-                                    padding: 8px 12px;
-                                    border-radius: 8px;
-                                    cursor: pointer;
-                                    font-size: 12px;
-                                    width: 100%;
-                                    font-weight: 600;
-                                    transition: all 0.2s;
-                                "
-                                onmouseover="this.style.transform='scale(1.05)'"
-                                onmouseout="this.style.transform='scale(1)'"
-                            >
-                                <i class="fas fa-robot"></i> Vraag AI over dit station
-                            </button>
-                        </div>
-                    `;
-                    
-                    marker.bindPopup(popupContent);
-                    
-                    // Hover effect
-                    marker.on('mouseover', function() {
-                        this.openPopup();
-                    });
-                });
-                
-                console.log(`Loaded ${stations.length} weather stations`);
-            })
-            .catch(error => {
-                console.error('Error loading weather stations:', error);
-            });
-        
-        // Query station from map marker click
-        window.queryStation = function(locationName) {
-            // Close any open popups
-            map.closePopup();
-            
-            // Set input value
-            chatInput.value = `Wat is het actuele weer in ${locationName}?`;
-            
-            // Trigger submit
-            chatForm.dispatchEvent(new Event('submit'));
-            
-            // Scroll chat into view if minimized
-            if (isMinimized) {
-                minimizeBtn.click();
-            }
-        };
-        
-        // Smart map search with geocoding + nearest station
-        const mapSearchInput = document.getElementById('mapSearchInput');
-        
-        mapSearchInput.addEventListener('keypress', async function(event) {
-            if (event.key === 'Enter') {
-                const cityQuery = mapSearchInput.value.trim();
-                
-                if (!cityQuery) return;
-                
-                // Show loading state
-                const originalPlaceholder = mapSearchInput.placeholder;
-                mapSearchInput.placeholder = 'Zoeken...';
-                mapSearchInput.disabled = true;
-                
-                try {
-                    // Step 1: Geocode the city name to coordinates
-                    const geocodeResponse = await fetch('/weather/geocode', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({ city: cityQuery })
-                    });
-                    
-                    if (!geocodeResponse.ok) {
-                        throw new Error('Stad niet gevonden');
-                    }
-                    
-                    const geocodeData = await geocodeResponse.json();
-                    const { lat, lon, display_name } = geocodeData;
-                    
-                    console.log(`Geocoded "${cityQuery}" to (${lat}, ${lon})`);
-                    
-                    // Step 2: Find nearest weather station
-                    const nearestResponse = await fetch('/weather/nearest', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({ lat, lon })
-                    });
-                    
-                    if (!nearestResponse.ok) {
-                        throw new Error('Geen weerstation gevonden');
-                    }
-                    
-                    const nearestData = await nearestResponse.json();
-                    const station = nearestData.station;
-                    
-                    console.log(`Nearest station: ${station.location} (${station.distance_km} km)`);
-                    
-                    // Step 3: Zoom map to the geocoded city location
-                    map.setView([lat, lon], 11);
-                    
-                    // Step 4: Trigger AI query with nearest station
-                    const distanceText = station.distance_km < 1 
-                        ? 'direct in de buurt' 
-                        : `${station.distance_km} km verderop`;
-                    
-                    // Store station name for filtering in the query handler
-                    chatInput.value = `Wat is het actuele weer in ${cityQuery}? (Dichtstbijzijnd weerstation: ${station.location}, ${distanceText})`;
-                    chatInput.dataset.stationFilter = station.location;  // Store for query
-                    chatForm.dispatchEvent(new Event('submit'));
-                    
-                    // Clear search input
-                    mapSearchInput.value = '';
-                    mapSearchInput.placeholder = originalPlaceholder;
-                    mapSearchInput.disabled = false;
-                    mapSearchInput.blur();
-                    
-                    // Scroll chat into view if minimized
-                    if (isMinimized) {
-                        minimizeBtn.click();
-                    }
-                    
-                } catch (error) {
-                    console.error('Search error:', error);
-                    
-                    // Show error styling
-                    mapSearchInput.style.borderColor = '#ef4444';
-                    mapSearchInput.placeholder = error.message || 'Niet gevonden. Probeer bijv. Drunen';
-                    mapSearchInput.value = '';
-                    mapSearchInput.disabled = false;
-                    
-                    setTimeout(() => {
-                        mapSearchInput.style.borderColor = '';
-                        mapSearchInput.placeholder = originalPlaceholder;
-                    }, 3000);
-                }
-            }
-        });
-        
-        // Manual weather data refresh function
-        window.refreshWeatherData = async function() {
-            const btn = document.getElementById('refreshDataBtn');
-            const icon = btn.querySelector('i');
-            
-            // Disable button and show loading state
-            btn.disabled = true;
-            icon.classList.add('fa-spin');
-            
-            try {
-                const response = await fetch('/weather/sync', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({})
-                });
-                
-                const result = await response.json();
-                console.log(`✅ Refreshed ${result.synced_documents} weather stations`);
-                
-                // Show success feedback
-                btn.innerHTML = '<i class="fas fa-check mr-1"></i> Gelukt!';
-                btn.classList.add('text-green-400');
-                
-                // Reload page after 1 second to show fresh data
-                setTimeout(() => {
-                    location.reload();
-                }, 1000);
-                
-            } catch (error) {
-                console.error('Refresh failed:', error);
-                btn.innerHTML = '<i class="fas fa-times mr-1"></i> Mislukt';
-                btn.classList.add('text-red-400');
-                
-                setTimeout(() => {
-                    btn.innerHTML = '<i class="fas fa-sync-alt mr-1"></i> Ververs weerdata';
-                    btn.classList.remove('text-red-400');
-                    btn.disabled = false;
-                    icon.classList.remove('fa-spin');
-                }, 2000);
-            }
-        };
-        
-        // Minimize panel functionality
-        const minimizeBtn = document.getElementById('minimizeBtn');
-        let isMinimized = false;
-        
-        minimizeBtn.addEventListener('click', () => {
-            const panel = minimizeBtn.closest('.glass-panel');
-            isMinimized = !isMinimized;
-            
-            if (isMinimized) {
-                panel.style.height = '80px';
-                panel.querySelector('.chat-messages').style.display = 'none';
-                panel.querySelector('#typingIndicator').style.display = 'none';
-                panel.querySelector('#chatForm').style.display = 'none';
-                panel.querySelector('#suggestionChips').style.display = 'none';
-                panel.querySelector('.mt-4').style.display = 'none';
-                minimizeBtn.innerHTML = '<i class="fas fa-plus"></i>';
+
+        el.geolocateBtn.addEventListener('click', () => useMyLocation(null));
+
+        // ── Station layer toggle ───────────────────────────────────────────────
+
+        el.toggleStationsBtn.addEventListener('click', () => {
+            state.stationsVisible = !state.stationsVisible;
+
+            if (state.stationsVisible) {
+                stationLayer.addTo(map);
+                el.toggleStationsLabel.textContent = 'Verberg meetstations';
+                el.legend.classList.remove('hidden');
+                el.legend.setAttribute('aria-hidden', 'false');
             } else {
-                panel.style.height = 'auto';
-                panel.querySelector('.chat-messages').style.display = 'block';
-                panel.querySelector('#chatForm').style.display = 'flex';
-                panel.querySelector('#suggestionChips').style.display = 'block';
-                panel.querySelector('.mt-4').style.display = 'block';
-                minimizeBtn.innerHTML = '<i class="fas fa-minus"></i>';
+                map.removeLayer(stationLayer);
+                el.toggleStationsLabel.textContent = 'Toon alle meetstations';
+                el.legend.classList.add('hidden');
+                el.legend.setAttribute('aria-hidden', 'true');
+            }
+            el.toggleStationsBtn.setAttribute('aria-pressed', String(state.stationsVisible));
+        });
+
+        function renderLegend() {
+            const steps = 24;
+            el.legendBar.innerHTML = Array.from({ length: steps }, (_, i) => {
+                const t = -2 + (i / (steps - 1)) * 34;
+                return `<span style="flex:1;background:${tempColor(t)}"></span>`;
+            }).join('');
+        }
+
+        // ── Chat ───────────────────────────────────────────────────────────────
+
+        async function askQuestion(question) {
+            addUserMessage(question);
+            el.typing.classList.remove('hidden');
+            scrollChat();
+
+            try {
+                // The active location always travels with the question. Without it
+                // a query that names no place ("hoe is het weer vandaag?") falls
+                // back to a nationwide search and answers about somewhere else.
+                const payload = { query: question, k: 5 };
+                // Previous turns, so follow-ups resolve ("en overmorgen?"). The
+                // server caps how much of this it forwards to the model.
+                //
+                // The current question is *not* pushed until the answer is back:
+                // the server appends it to the history itself, so pushing first
+                // sent it twice and burned one of the eight remembered turns on a
+                // duplicate.
+                if (state.history.length) {
+                    payload.history = state.history.slice(-8);
+                }
+                if (state.location) {
+                    payload.location = {
+                        name: state.location.name,
+                        lat: state.location.lat,
+                        lon: state.location.lon,
+                    };
+                }
+
+                const resp = await fetch('/weather/query', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+
+                el.typing.classList.add('hidden');
+
+                if (!resp.ok) {
+                    // 429 and 503 are "busy", not "bad question". Telling
+                    // someone to rephrase a perfectly good question because the
+                    // app is under load sends them off fixing the wrong thing —
+                    // and the server already wrote the honest sentence, so use it.
+                    let busy = null;
+                    if (resp.status === 429 || resp.status === 503) {
+                        try { busy = (await resp.json()).ai_answer; } catch (_) { /* keep default */ }
+                    }
+                    addErrorMessage(busy
+                        || (resp.status >= 500
+                            ? 'De weerdienst gaf een fout terug. Probeer het zo nog eens.'
+                            : 'Die vraag kon ik niet verwerken. Probeer het anders te formuleren.'));
+                    return;
+                }
+
+                const data = await resp.json();
+                state.history.push({ role: 'user', content: question });
+                if (data.ai_answer) state.history.push({ role: 'assistant', content: data.ai_answer });
+                addAIMessage(data);
+            } catch (e) {
+                el.typing.classList.add('hidden');
+                addErrorMessage(navigator.onLine === false
+                    ? 'Je lijkt offline te zijn — controleer je verbinding.'
+                    : 'De verbinding met de weerdienst viel weg.');
+            }
+        }
+
+        el.chatForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const question = el.chatInput.value.trim();
+            if (!question) return;
+            el.chatInput.value = '';
+            askQuestion(question);
+        });
+
+        el.stationCard.addEventListener('toggle', (e) => {
+            if (e.target.id === 'stationDetails') {
+                state.detailsOpen = e.target.open;
+                updateScrollHint();
+            }
+        }, true);
+
+        // The list is the primary way to reach a venue, and the map follows it.
+        //
+        // Four venues within 5 km land within ~53 screen pixels of each other at
+        // zoom 10, and the markers are 24px — so at a dense location they overlap
+        // and the ones underneath cannot be clicked. Spreading them apart was the
+        // obvious fix and the wrong one: the displacement needed to separate them
+        // is wider than the real distances between them, so the map would be
+        // lying about where things are. Zooming in does not save it either — the
+        // threshold is still 282 m at zoom 13, which two city-centre museums
+        // clear easily.
+        //
+        // Making the row the way in removes the harm without moving anything:
+        // every venue is reachable, and every marker stays on its own coordinate.
+        function highlightVenue(index, open) {
+            poiMarkers.forEach((marker, i) => {
+                const el = marker && marker.getElement();
+                if (!el) return;
+                el.classList.toggle('poi-marker--active', i === index);
+                // Leaflet stacks markers by their y position, so a highlighted one
+                // can sit behind a neighbour it is meant to stand out from.
+                marker.setZIndexOffset(i === index ? 1000 : 0);
+            });
+            const marker = poiMarkers[index];
+            if (!marker) return;
+            if (open) marker.openPopup(); else marker.closePopup();
+        }
+
+        el.activityCard.addEventListener('mouseover', (e) => {
+            const button = e.target.closest('.venue');
+            if (button) highlightVenue(Number(button.dataset.index), true);
+        });
+
+        el.activityCard.addEventListener('mouseout', (e) => {
+            const button = e.target.closest('.venue');
+            // Only when the pointer leaves the row entirely, not on a move
+            // between the emoji and the name inside it.
+            if (button && !button.contains(e.relatedTarget)) {
+                highlightVenue(-1, false);
             }
         });
+
+        // Keyboard users get the same thing: the rows are buttons, so they are
+        // already in the tab order while the markers deliberately are not.
+        el.activityCard.addEventListener('focusin', (e) => {
+            const button = e.target.closest('.venue');
+            if (button) highlightVenue(Number(button.dataset.index), true);
+        });
+
+        el.activityCard.addEventListener('click', (e) => {
+            const button = e.target.closest('.venue');
+            if (!button) return;
+            const index = Number(button.dataset.index);
+            const venue = (state.venues || [])[index];
+            if (!venue) return;
+            map.flyTo([venue.lat, venue.lon], 13, { duration: 0.6 });
+            map.once('zoomend', () => highlightVenue(index, true));
+        });
+
+        el.chips.addEventListener('click', (e) => {
+            const button = e.target.closest('.chip');
+            if (button) askQuestion(button.dataset.prompt);
+        });
+
+        el.refreshBtn.addEventListener('click', async () => {
+            el.freshness.textContent = 'Weerdata verversen…';
+            try {
+                await fetch('/weather/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}',
+                });
+                await loadStations();
+                await loadForecast();
+                if (state.location) {
+                    selectNearestStation();
+                    renderStationCard();
+                    renderFocus();
+                }
+                updateFreshness();
+            } catch (e) {
+                el.freshness.textContent = 'Verversen mislukte — probeer het later opnieuw.';
+            }
+        });
+
+        // ── Panel minimise ─────────────────────────────────────────────────────
+
+        let minimized = false;
+        el.minimizeBtn.addEventListener('click', () => {
+            minimized = !minimized;
+            el.panelBody.classList.toggle('hidden', minimized);
+            el.panelFooter.classList.toggle('hidden', minimized || !state.location);
+            el.minimizeBtn.innerHTML = `<i class="fas fa-${minimized ? 'plus' : 'minus'}" aria-hidden="true"></i>`;
+            el.minimizeBtn.setAttribute('aria-label', minimized ? 'Paneel uitklappen' : 'Paneel inklappen');
+            el.minimizeBtn.setAttribute('aria-expanded', String(!minimized));
+        });
+
+        // ── Boot ───────────────────────────────────────────────────────────────
+
+        (async function init() {
+            renderLegend();
+
+            try {
+                await loadStations();
+            } catch (e) {
+                el.freshness.textContent = 'Meetgegevens zijn niet bereikbaar.';
+            }
+
+            // No loadForecast() here: setLocation triggers it, and the forecast is
+            // per-coordinate so it needs the location to exist first.
+            const start = readStoredLocation() || DEFAULT_LOCATION;
+            setLocation(start, { fly: false });
+            map.setView([start.lat, start.lon], 10);
+
+            // Fires only when the newest observation is actually stale.
+            syncIfStale();
+        })();
+    })();
     </script>
 </body>
 </html>
